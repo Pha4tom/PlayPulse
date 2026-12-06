@@ -16,7 +16,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info // Using Info as a placeholder for Stats
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,7 +32,6 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -52,33 +52,37 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     background = Color(0xFF141218),
-                    surface = Color(0xFF1D1B20)
+                    surface = Color(0xFF1D1B20),
+                    primary = Color(0xFF6750A4) // Your purple accent color
                 )
             ) {
-                MainScreen()
+                PlayPulseApp()
             }
         }
     }
 }
 
+// --- MAIN APP & BOTTOM NAVIGATION ---
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen() {
+fun PlayPulseApp() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     
+    var currentScreen by remember { mutableStateOf("launcher") }
     var installedGames by remember { mutableStateOf<List<Game>>(emptyList()) }
     var todayPlaytime by remember { mutableStateOf(0L) }
     
     val db = remember { PlayPulseDatabase(context) }
     val prefs = remember { context.getSharedPreferences("PlayPulsePrefs", Context.MODE_PRIVATE) }
 
+    // Load data initially
     LaunchedEffect(Unit) {
         installedGames = getInstalledGames(context)
         todayPlaytime = db.getTodayPlaytime()
     }
 
-    // Lifecycle Observer to detect when you return from a game
+    // Tracking logic (Runs no matter which tab you are on)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -89,17 +93,12 @@ fun MainScreen() {
                     val endTime = System.currentTimeMillis()
                     val duration = endTime - startTime
                     
-                    // Only save if played for more than 5 seconds (prevents accidental clicks)
                     if (duration > 5000) {
                         db.saveSession(activeGame, startTime, endTime, duration)
                         Toast.makeText(context, "Session Saved!", Toast.LENGTH_SHORT).show()
                     }
-                    
-                    // Clear the session
                     prefs.edit().remove("active_session_start").remove("active_session_game").apply()
                 }
-                
-                // Refresh the playtime stat
                 todayPlaytime = db.getTodayPlaytime()
             }
         }
@@ -108,57 +107,127 @@ fun MainScreen() {
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text("PlayPulse", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.White)
-                },
-                actions = {
-                    IconButton(onClick = { /* TODO */ }) {
-                        Icon(Icons.Default.Menu, contentDescription = "Menu", tint = Color.Gray)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141218))
-            )
+        bottomBar = {
+            NavigationBar(containerColor = Color(0xFF1D1B20)) {
+                NavigationBarItem(
+                    icon = { Icon(Icons.Default.Home, contentDescription = "Launcher") },
+                    label = { Text("Launcher") },
+                    selected = currentScreen == "launcher",
+                    onClick = { currentScreen = "launcher" },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Color.White,
+                        selectedTextColor = Color.White,
+                        indicatorColor = Color(0xFF6750A4)
+                    )
+                )
+                NavigationBarItem(
+                    icon = { Icon(Icons.Default.Info, contentDescription = "Stats") },
+                    label = { Text("Play Pulse") },
+                    selected = currentScreen == "stats",
+                    onClick = { currentScreen = "stats" },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Color.White,
+                        selectedTextColor = Color.White,
+                        indicatorColor = Color(0xFF6750A4)
+                    )
+                )
+            }
         },
         containerColor = Color(0xFF141218)
     ) { paddingValues ->
+        // Switch between screens based on the bottom nav
+        if (currentScreen == "launcher") {
+            LauncherScreen(
+                modifier = Modifier.padding(paddingValues),
+                installedGames = installedGames,
+                todayPlaytime = todayPlaytime,
+                onGameClick = { game ->
+                    prefs.edit()
+                        .putLong("active_session_start", System.currentTimeMillis())
+                        .putString("active_session_game", game.packageName)
+                        .apply()
+                    val launchIntent = context.packageManager.getLaunchIntentForPackage(game.packageName)
+                    if (launchIntent != null) context.startActivity(launchIntent)
+                }
+            )
+        } else {
+            StatsScreen(
+                modifier = Modifier.padding(paddingValues),
+                todayPlaytime = todayPlaytime
+            )
+        }
+    }
+}
+
+// --- LAUNCHER SCREEN (Your existing grid) ---
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LauncherScreen(
+    modifier: Modifier = Modifier,
+    installedGames: List<Game>,
+    todayPlaytime: Long,
+    onGameClick: (Game) -> Unit
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        // Top Bar
+        TopAppBar(
+            title = { Text("PlayPulse", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.White) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141218))
+        )
+
         if (installedGames.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Color.White)
             }
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 80.dp),
-                modifier = Modifier.fillMaxSize().padding(paddingValues).padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                 contentPadding = PaddingValues(bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // Full-width Stats Card at the top
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     TodayStatsCard(todayPlaytime)
                 }
-
                 items(installedGames, key = { it.packageName }) { game ->
-                    GameCard(game) {
-                        // Save the start time before launching
-                        prefs.edit()
-                            .putLong("active_session_start", System.currentTimeMillis())
-                            .putString("active_session_game", game.packageName)
-                            .apply()
-
-                        val launchIntent = context.packageManager.getLaunchIntentForPackage(game.packageName)
-                        if (launchIntent != null) {
-                            context.startActivity(launchIntent)
-                        }
-                    }
+                    GameCard(game) { onGameClick(game) }
                 }
             }
         }
     }
 }
 
+// --- STATS SCREEN (Placeholder for now) ---
+@Composable
+fun StatsScreen(modifier: Modifier = Modifier, todayPlaytime: Long) {
+    Column(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "Play Pulse Dashboard",
+            color = Color.White,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = "Total Today: ${formatDuration(todayPlaytime)}",
+            color = Color.Gray,
+            fontSize = 18.sp
+        )
+        Spacer(modifier = Modifier.height(32.dp))
+        Text(
+            text = "Charts and Heatmaps will go here soon!",
+            color = Color.DarkGray,
+            fontSize = 14.sp
+        )
+    }
+}
+
+// --- SHARED COMPOSABLES ---
 @Composable
 fun TodayStatsCard(playtimeMs: Long) {
     Card(
@@ -198,49 +267,30 @@ fun GameCard(game: Game, onClick: () -> Unit) {
     }
 }
 
+// --- UTILS ---
 fun formatDuration(ms: Long): String {
     if (ms == 0L) return "0m"
     val seconds = (ms / 1000) % 60
     val minutes = (ms / (1000 * 60)) % 60
     val hours = (ms / (1000 * 60 * 60))
     
-    return if (hours > 0) {
-        "${hours}h ${minutes}m"
-    } else if (minutes > 0) {
-        "${minutes}m ${seconds}s"
-    } else {
-        "${seconds}s"
-    }
+    return if (hours > 0) "${hours}h ${minutes}m"
+    else if (minutes > 0) "${minutes}m ${seconds}s"
+    else "${seconds}s"
 }
 
 fun getInstalledGames(context: Context): List<Game> {
     val pm = context.packageManager
-    val intent = Intent(Intent.ACTION_MAIN).apply {
-        addCategory(Intent.CATEGORY_LAUNCHER)
-    }
-    
+    val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
     val resolveInfos = pm.queryIntentActivities(intent, 0)
     
     return resolveInfos.mapNotNull { info ->
         val appInfo = info.activityInfo.applicationInfo
-        
         if (appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME) {
             val name = pm.getApplicationLabel(appInfo).toString()
             val iconDrawable = appInfo.loadIcon(pm)
             val bitmap = iconDrawable.toBitmap(width = 144, height = 144)
-            val imageBitmap = bitmap.asImageBitmap()
-
-            Game(name = name, packageName = appInfo.packageName, icon = imageBitmap)
-        } else {
-            null
-        }
+            Game(name, appInfo.packageName, bitmap.asImageBitmap())
+        } else null
     }.sortedBy { it.name }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun PreviewMainScreen() {
-    MaterialTheme {
-        MainScreen()
-    }
 }
