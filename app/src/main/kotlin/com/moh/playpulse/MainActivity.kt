@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -75,20 +77,20 @@ fun PlayPulseApp() {
     var installedGames by remember { mutableStateOf<List<Game>>(emptyList()) }
     var todayPlaytime by remember { mutableStateOf(0L) }
     
-    // Stats State
     var playtimePerGame by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var totalSessions by remember { mutableStateOf(0) }
     var longestSession by remember { mutableStateOf(0L) }
+    var peakHour by remember { mutableStateOf(-1) }
     
     val db = remember { PlayPulseDatabase(context) }
     val prefs = remember { context.getSharedPreferences("PlayPulsePrefs", Context.MODE_PRIVATE) }
 
-    // Function to load all data
     fun refreshData() {
         todayPlaytime = db.getTodayPlaytime()
         playtimePerGame = db.getPlaytimePerGame()
         totalSessions = db.getTotalSessionCount()
         longestSession = db.getLongestSession()
+        peakHour = db.getPeakPlayHour()
     }
 
     LaunchedEffect(Unit) {
@@ -111,7 +113,7 @@ fun PlayPulseApp() {
                     }
                     prefs.edit().remove("active_session_start").remove("active_session_game").apply()
                 }
-                refreshData() // Refresh stats when returning
+                refreshData()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -163,7 +165,8 @@ fun PlayPulseApp() {
                 playtimePerGame = playtimePerGame,
                 installedGames = installedGames,
                 totalSessions = totalSessions,
-                longestSession = longestSession
+                longestSession = longestSession,
+                peakHour = peakHour
             )
         }
     }
@@ -213,7 +216,8 @@ fun StatsScreen(
     playtimePerGame: Map<String, Long>,
     installedGames: List<Game>,
     totalSessions: Int,
-    longestSession: Long
+    longestSession: Long,
+    peakHour: Int
 ) {
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -235,29 +239,76 @@ fun StatsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                // 2nd Place
                 if (playtimePerGame.size >= 2) {
                     val secondGamePkg = playtimePerGame.keys.elementAt(1)
-                    PodiumCard(installedGames, secondGamePkg, playtimePerGame[secondGamePkg] ?: 0, "2ND", 120.dp)
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+                    PodiumCard(
+                        modifier = Modifier.weight(1f),
+                        games = installedGames,
+                        packageName = secondGamePkg,
+                        duration = playtimePerGame[secondGamePkg] ?: 0L,
+                        rank = "2ND",
+                        height = 120.dp
+                    )
+                } else { Spacer(modifier = Modifier.weight(1f)) }
 
-                // 1st Place
                 if (playtimePerGame.isNotEmpty()) {
                     val firstGamePkg = playtimePerGame.keys.elementAt(0)
-                    PodiumCard(installedGames, firstGamePkg, playtimePerGame[firstGamePkg] ?: 0, "1ST", 160.dp)
+                    PodiumCard(
+                        modifier = Modifier.weight(1f),
+                        games = installedGames,
+                        packageName = firstGamePkg,
+                        duration = playtimePerGame[firstGamePkg] ?: 0L,
+                        rank = "1ST",
+                        height = 160.dp
+                    )
                 }
 
-                // 3rd Place
                 if (playtimePerGame.size >= 3) {
                     val thirdGamePkg = playtimePerGame.keys.elementAt(2)
-                    PodiumCard(installedGames, thirdGamePkg, playtimePerGame[thirdGamePkg] ?: 0, "3RD", 100.dp)
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+                    PodiumCard(
+                        modifier = Modifier.weight(1f),
+                        games = installedGames,
+                        packageName = thirdGamePkg,
+                        duration = playtimePerGame[thirdGamePkg] ?: 0L,
+                        rank = "3RD",
+                        height = 100.dp
+                    )
+                } else { Spacer(modifier = Modifier.weight(1f)) }
             }
             
+            Spacer(modifier = Modifier.height(32.dp))
+
+            // --- PLAY CLOCK SECTION ---
+            Text("WHEN YOU PLAY", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Play clock", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(12.dp))
+            
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B20)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (peakHour != -1) {
+                        PlayClockCanvas(peakHour)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "Peak Hour: ${String.format("%02d:00", peakHour)}",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "This is when you play the most.",
+                            color = Color.Gray,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        Text("Not enough data yet to calculate your play clock.", color = Color.Gray)
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(32.dp))
 
             // --- SESSION STATS SECTION ---
@@ -284,16 +335,45 @@ fun StatsScreen(
     }
 }
 
+// --- PLAY CLOCK CANVAS ---
+@Composable
+fun PlayClockCanvas(peakHour: Int) {
+    Canvas(modifier = Modifier.size(120.dp)) {
+        val strokeWidth = 12.dp.toPx()
+        val radius = (size.minDimension - strokeWidth) / 2
+        
+        drawCircle(
+            color = Color.DarkGray,
+            radius = radius,
+            style = Stroke(width = strokeWidth)
+        )
+        
+        val startAngle = (peakHour * 15f) - 90f
+        drawArc(
+            color = Color(0xFF6750A4),
+            startAngle = startAngle,
+            sweepAngle = 15f,
+            useCenter = false,
+            style = Stroke(width = strokeWidth)
+        )
+    }
+}
+
 // --- STATS COMPONENTS ---
 @Composable
-fun PodiumCard(games: List<Game>, packageName: String, duration: Long, rank: String, height: androidx.compose.ui.unit.Dp) {
+fun PodiumCard(
+    modifier: Modifier = Modifier,
+    games: List<Game>, 
+    packageName: String, 
+    duration: Long, 
+    rank: String, 
+    height: androidx.compose.ui.unit.Dp
+) {
     val game = games.find { it.packageName == packageName }
     
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f)
+        modifier = modifier.fillMaxWidth() // Using the modifier passed from the Row
     ) {
         if (game != null) {
             Image(
@@ -307,7 +387,6 @@ fun PodiumCard(games: List<Game>, packageName: String, duration: Long, rank: Str
         }
         Spacer(modifier = Modifier.height(8.dp))
         
-        // The colored podium block
         Box(
             modifier = Modifier
                 .fillMaxWidth()
