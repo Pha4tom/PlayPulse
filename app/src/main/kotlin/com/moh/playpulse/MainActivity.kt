@@ -7,19 +7,23 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
@@ -42,9 +46,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Locale
 
 data class Game(
     val name: String,
@@ -78,16 +79,41 @@ fun PlayPulseApp() {
     
     var currentScreen by remember { mutableStateOf("launcher") }
     var installedGames by remember { mutableStateOf<List<Game>>(emptyList()) }
-    var todayPlaytime by remember { mutableStateOf(0L) }
+    var allAvailableApps by remember { mutableStateOf<List<Game>>(emptyList()) }
+    var showAddDialog by remember { mutableStateOf(false) }
     
+    var todayPlaytime by remember { mutableStateOf(0L) }
     var playtimePerGame by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var totalSessions by remember { mutableStateOf(0) }
     var longestSession by remember { mutableStateOf(0L) }
     var peakHour by remember { mutableStateOf(-1) }
-    var weeklyPlaytime by remember { mutableStateOf<List<Long>>(emptyList()) } // NEW
+    var weeklyPlaytime by remember { mutableStateOf<List<Long>>(emptyList()) }
     
     val db = remember { PlayPulseDatabase(context) }
     val prefs = remember { context.getSharedPreferences("PlayPulsePrefs", Context.MODE_PRIVATE) }
+
+    // Function to load and filter the games
+    fun loadGames() {
+        // 1. Get all launchable apps on the device
+        val allApps = getAllLaunchableApps(context)
+        allAvailableApps = allApps
+
+        // 2. Get manually added and hidden sets from memory
+        val manualGames = prefs.getStringSet("manual_games", emptySet()) ?: emptySet()
+        val hiddenGames = prefs.getStringSet("hidden_games", emptySet()) ?: emptySet()
+
+        // 3. Auto-detect games
+        val autoDetected = allApps.filter { isGame(context, it.packageName) }
+        
+        // 4. Combine Auto-detected + Manual, distinct by package name
+        val combined = (autoDetected + allApps.filter { manualGames.contains(it.packageName) })
+            .distinctBy { it.packageName }
+            
+        // 5. Filter out hidden games and sort alphabetically
+        installedGames = combined
+            .filter { !hiddenGames.contains(it.packageName) }
+            .sortedBy { it.name }
+    }
 
     fun refreshData() {
         todayPlaytime = db.getTodayPlaytime()
@@ -95,14 +121,15 @@ fun PlayPulseApp() {
         totalSessions = db.getTotalSessionCount()
         longestSession = db.getLongestSession()
         peakHour = db.getPeakPlayHour()
-        weeklyPlaytime = db.getWeeklyPlaytime() // NEW
+        weeklyPlaytime = db.getWeeklyPlaytime()
     }
 
     LaunchedEffect(Unit) {
-        installedGames = getInstalledGames(context)
+        loadGames()
         refreshData()
     }
 
+    // Handle return from game
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -162,6 +189,15 @@ fun PlayPulseApp() {
                         .apply()
                     val launchIntent = context.packageManager.getLaunchIntentForPackage(game.packageName)
                     if (launchIntent != null) context.startActivity(launchIntent)
+                },
+                onAddClick = { showAddDialog = true },
+                onGameLongClick = { game ->
+                    // Hide the game
+                    val hidden = prefs.getStringSet("hidden_games", emptySet())?.toMutableSet() ?: mutableSetOf()
+                    hidden.add(game.packageName)
+                    prefs.edit().putStringSet("hidden_games", hidden).apply()
+                    loadGames()
+                    Toast.makeText(context, "${game.name} removed", Toast.LENGTH_SHORT).show()
                 }
             )
         } else {
@@ -172,19 +208,46 @@ fun PlayPulseApp() {
                 totalSessions = totalSessions,
                 longestSession = longestSession,
                 peakHour = peakHour,
-                weeklyPlaytime = weeklyPlaytime // NEW
+                weeklyPlaytime = weeklyPlaytime
             )
         }
     }
+
+    // The "Add App" Dialog
+    if (showAddDialog) {
+        AddGameDialog(
+            allApps = allAvailableApps,
+            currentGames = installedGames,
+            onDismiss = { showAddDialog = false },
+            onAppSelected = { app ->
+                // Add to manual games
+                val manual = prefs.getStringSet("manual_games", emptySet())?.toMutableSet() ?: mutableSetOf()
+                manual.add(app.packageName)
+                prefs.edit().putStringSet("manual_games", manual).apply()
+                
+                // Remove from hidden if it was there
+                val hidden = prefs.getStringSet("hidden_games", emptySet())?.toMutableSet() ?: mutableSetOf()
+                hidden.remove(app.packageName)
+                prefs.edit().putStringSet("hidden_games", hidden).apply()
+                
+                loadGames()
+                showAddDialog = false
+                Toast.makeText(context, "${app.name} added", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+// --- LAUNCHER SCREEN ---
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LauncherScreen(
     modifier: Modifier = Modifier,
     installedGames: List<Game>,
     todayPlaytime: Long,
-    onGameClick: (Game) -> Unit
+    onGameClick: (Game) -> Unit,
+    onAddClick: () -> Unit,
+    onGameLongClick: (Game) -> Unit
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -192,29 +255,96 @@ fun LauncherScreen(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141218))
         )
 
-        if (installedGames.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Color.White)
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 80.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                TodayStatsCard(todayPlaytime)
             }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 80.dp),
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    TodayStatsCard(todayPlaytime)
-                }
-                items(installedGames, key = { it.packageName }) { game ->
-                    GameCard(game) { onGameClick(game) }
+            
+            items(installedGames, key = { it.packageName }) { game ->
+                GameCard(
+                    game = game, 
+                    onClick = { onGameClick(game) },
+                    onLongClick = { onGameLongClick(game) }
+                )
+            }
+            
+            // The Add (+) Button
+            item {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth().clickable { onAddClick() }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF1D1B20)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Add App", tint = Color.Gray)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }
     }
 }
 
+// --- ADD GAME DIALOG ---
+@Composable
+fun AddGameDialog(
+    allApps: List<Game>,
+    currentGames: List<Game>,
+    onDismiss: () -> Unit,
+    onAppSelected: (Game) -> Unit
+) {
+    // Filter out apps that are already in the launcher
+    val availableApps = allApps.filter { app -> currentGames.none { it.packageName == app.packageName } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add App to Launcher", color = Color.White) },
+        text = {
+            if (availableApps.isEmpty()) {
+                Text("All installed apps are already in your launcher.", color = Color.Gray)
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+                    items(availableApps) { app ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onAppSelected(app) }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Image(
+                                bitmap = app.icon,
+                                contentDescription = app.name,
+                                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text(app.name, color = Color.White, fontSize = 16.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = Color(0xFF6750A4))
+            }
+        },
+        containerColor = Color(0xFF1D1B20)
+    )
+}
+
+// --- STATS SCREEN ---
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(
@@ -224,7 +354,7 @@ fun StatsScreen(
     totalSessions: Int,
     longestSession: Long,
     peakHour: Int,
-    weeklyPlaytime: List<Long> // NEW
+    weeklyPlaytime: List<Long>
 ) {
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -285,7 +415,7 @@ fun StatsScreen(
             
             Spacer(modifier = Modifier.height(32.dp))
 
-            // --- NEW: WEEKLY BAR CHART ---
+            // --- WEEKLY BAR CHART ---
             Text("PLAYED THIS WEEK", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("Weekly overview", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
@@ -359,7 +489,7 @@ fun StatsScreen(
     }
 }
 
-// --- NEW: WEEKLY BAR CHART COMPOSABLE ---
+// --- WEEKLY BAR CHART COMPOSABLE ---
 @Composable
 fun WeeklyBarChart(weeklyPlaytime: List<Long>) {
     val days = listOf("M", "T", "W", "T", "F", "S", "S")
@@ -373,7 +503,6 @@ fun WeeklyBarChart(weeklyPlaytime: List<Long>) {
         ) {
             weeklyPlaytime.forEachIndexed { index, playtime ->
                 val heightFraction = playtime.toFloat() / maxPlaytime.toFloat()
-                // Ensure there's a tiny visible bar even if 0
                 val barHeight = (150.dp * heightFraction).coerceAtLeast(4.dp) 
                 
                 Column(
@@ -394,7 +523,7 @@ fun WeeklyBarChart(weeklyPlaytime: List<Long>) {
                             .fillMaxWidth()
                             .height(barHeight)
                             .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                            .background(if (index == 6) Color(0xFFFFD700) else Color(0xFF6750A4)) // Highlight today
+                            .background(if (index == 6) Color(0xFFFFD700) else Color(0xFF6750A4))
                     )
                 }
             }
@@ -402,7 +531,6 @@ fun WeeklyBarChart(weeklyPlaytime: List<Long>) {
         
         Spacer(modifier = Modifier.height(8.dp))
         
-        // Day Labels
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -523,11 +651,17 @@ fun TodayStatsCard(playtimeMs: Long) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun GameCard(game: Game, onClick: () -> Unit) {
+fun GameCard(game: Game, onClick: () -> Unit, onLongClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth().clickable { onClick() }
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Image(
             bitmap = game.icon,
@@ -559,18 +693,27 @@ fun formatDuration(ms: Long): String {
     else "${seconds}s"
 }
 
-fun getInstalledGames(context: Context): List<Game> {
+// Gets ALL launchable apps on the device
+fun getAllLaunchableApps(context: Context): List<Game> {
     val pm = context.packageManager
     val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
     val resolveInfos = pm.queryIntentActivities(intent, 0)
     
     return resolveInfos.mapNotNull { info ->
         val appInfo = info.activityInfo.applicationInfo
-        if (appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME) {
-            val name = pm.getApplicationLabel(appInfo).toString()
-            val iconDrawable = appInfo.loadIcon(pm)
-            val bitmap = iconDrawable.toBitmap(width = 144, height = 144)
-            Game(name, appInfo.packageName, bitmap.asImageBitmap())
-        } else null
-    }.sortedBy { it.name }
+        val name = pm.getApplicationLabel(appInfo).toString()
+        val iconDrawable = appInfo.loadIcon(pm)
+        val bitmap = iconDrawable.toBitmap(width = 144, height = 144)
+        Game(name, appInfo.packageName, bitmap.asImageBitmap())
+    }.distinctBy { it.packageName }.sortedBy { it.name }
+}
+
+// Checks if Android thinks this specific app is a game
+fun isGame(context: Context, packageName: String): Boolean {
+    return try {
+        val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
+        appInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+    } catch (e: Exception) {
+        false
+    }
 }
