@@ -26,7 +26,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         onCreate(db)
     }
 
-    // Saves a completed session to the database
     fun saveSession(packageName: String, startTime: Long, endTime: Long, duration: Long) {
         val db = this.writableDatabase
         val values = ContentValues().apply {
@@ -39,7 +38,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         db.close()
     }
 
-    // Calculates total playtime since midnight
     fun getTodayPlaytime(): Long {
         val db = this.readableDatabase
         val calendar = Calendar.getInstance()
@@ -51,11 +49,50 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
 
         val cursor = db.rawQuery("SELECT SUM(duration) FROM sessions WHERE startTime >= ?", arrayOf(startOfDay.toString()))
         var totalDuration = 0L
-        
         if (cursor.moveToFirst()) {
             totalDuration = cursor.getLong(0)
         }
         cursor.close()
         return totalDuration
+    }
+
+    // NEW: Get total playtime grouped by game (Returns a Map of PackageName to Total Milliseconds)
+    fun getPlaytimePerGame(): Map<String, Long> {
+        val db = this.readableDatabase
+        val map = mutableMapOf<String, Long>()
+        val cursor = db.rawQuery("SELECT packageName, SUM(duration) FROM sessions GROUP BY packageName ORDER BY SUM(duration) DESC", null)
+        if (cursor.moveToFirst()) {
+            do {
+                val pkg = cursor.getString(0)
+                val totalDuration = cursor.getLong(1)
+                map[pkg] = totalDuration
+            } while (cursor.moveToNext())
+        }
+        cursor.close()
+        return map
+    }
+
+    // NEW: Get total number of sessions
+    fun getTotalSessionCount(): Int {
+        val db = this.readableDatabase
+        val cursor = db.rawQuery("SELECT COUNT(*) FROM sessions", null)
+        var count = 0
+        if (cursor.moveToFirst()) {
+            count = cursor.getInt(0)
+        }
+        cursor.close()
+        return count
+    }
+
+    // NEW: Get the longest single session
+    fun getLongestSession(): Long {
+        val db = this.readableDatabase
+        val cursor = db.rawQuery("SELECT MAX(duration) FROM sessions", null)
+        var maxDuration = 0L
+        if (cursor.moveToFirst()) {
+            maxDuration = cursor.getLong(0)
+        }
+        cursor.close()
+        return maxDuration
     }
 }

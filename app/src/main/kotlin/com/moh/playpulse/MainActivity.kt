@@ -8,16 +8,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info // Using Info as a placeholder for Stats
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -53,7 +56,7 @@ class MainActivity : ComponentActivity() {
                 colorScheme = darkColorScheme(
                     background = Color(0xFF141218),
                     surface = Color(0xFF1D1B20),
-                    primary = Color(0xFF6750A4) // Your purple accent color
+                    primary = Color(0xFF6750A4)
                 )
             ) {
                 PlayPulseApp()
@@ -62,7 +65,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// --- MAIN APP & BOTTOM NAVIGATION ---
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayPulseApp() {
@@ -73,16 +75,27 @@ fun PlayPulseApp() {
     var installedGames by remember { mutableStateOf<List<Game>>(emptyList()) }
     var todayPlaytime by remember { mutableStateOf(0L) }
     
+    // Stats State
+    var playtimePerGame by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var totalSessions by remember { mutableStateOf(0) }
+    var longestSession by remember { mutableStateOf(0L) }
+    
     val db = remember { PlayPulseDatabase(context) }
     val prefs = remember { context.getSharedPreferences("PlayPulsePrefs", Context.MODE_PRIVATE) }
 
-    // Load data initially
-    LaunchedEffect(Unit) {
-        installedGames = getInstalledGames(context)
+    // Function to load all data
+    fun refreshData() {
         todayPlaytime = db.getTodayPlaytime()
+        playtimePerGame = db.getPlaytimePerGame()
+        totalSessions = db.getTotalSessionCount()
+        longestSession = db.getLongestSession()
     }
 
-    // Tracking logic (Runs no matter which tab you are on)
+    LaunchedEffect(Unit) {
+        installedGames = getInstalledGames(context)
+        refreshData()
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -92,14 +105,13 @@ fun PlayPulseApp() {
                 if (startTime > 0L && activeGame != null) {
                     val endTime = System.currentTimeMillis()
                     val duration = endTime - startTime
-                    
                     if (duration > 5000) {
                         db.saveSession(activeGame, startTime, endTime, duration)
                         Toast.makeText(context, "Session Saved!", Toast.LENGTH_SHORT).show()
                     }
                     prefs.edit().remove("active_session_start").remove("active_session_game").apply()
                 }
-                todayPlaytime = db.getTodayPlaytime()
+                refreshData() // Refresh stats when returning
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -115,9 +127,7 @@ fun PlayPulseApp() {
                     selected = currentScreen == "launcher",
                     onClick = { currentScreen = "launcher" },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color.White,
-                        selectedTextColor = Color.White,
-                        indicatorColor = Color(0xFF6750A4)
+                        selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color(0xFF6750A4)
                     )
                 )
                 NavigationBarItem(
@@ -126,16 +136,13 @@ fun PlayPulseApp() {
                     selected = currentScreen == "stats",
                     onClick = { currentScreen = "stats" },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color.White,
-                        selectedTextColor = Color.White,
-                        indicatorColor = Color(0xFF6750A4)
+                        selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color(0xFF6750A4)
                     )
                 )
             }
         },
         containerColor = Color(0xFF141218)
     ) { paddingValues ->
-        // Switch between screens based on the bottom nav
         if (currentScreen == "launcher") {
             LauncherScreen(
                 modifier = Modifier.padding(paddingValues),
@@ -153,13 +160,15 @@ fun PlayPulseApp() {
         } else {
             StatsScreen(
                 modifier = Modifier.padding(paddingValues),
-                todayPlaytime = todayPlaytime
+                playtimePerGame = playtimePerGame,
+                installedGames = installedGames,
+                totalSessions = totalSessions,
+                longestSession = longestSession
             )
         }
     }
 }
 
-// --- LAUNCHER SCREEN (Your existing grid) ---
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LauncherScreen(
@@ -169,7 +178,6 @@ fun LauncherScreen(
     onGameClick: (Game) -> Unit
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        // Top Bar
         TopAppBar(
             title = { Text("PlayPulse", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.White) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141218))
@@ -198,32 +206,140 @@ fun LauncherScreen(
     }
 }
 
-// --- STATS SCREEN (Placeholder for now) ---
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatsScreen(modifier: Modifier = Modifier, todayPlaytime: Long) {
+fun StatsScreen(
+    modifier: Modifier = Modifier,
+    playtimePerGame: Map<String, Long>,
+    installedGames: List<Game>,
+    totalSessions: Int,
+    longestSession: Long
+) {
     Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
     ) {
-        Text(
-            text = "Play Pulse Dashboard",
-            color = Color.White,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
+        TopAppBar(
+            title = { Text("Play Pulse", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.White) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141218))
         )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "Total Today: ${formatDuration(todayPlaytime)}",
-            color = Color.Gray,
-            fontSize = 18.sp
-        )
-        Spacer(modifier = Modifier.height(32.dp))
-        Text(
-            text = "Charts and Heatmaps will go here soon!",
-            color = Color.DarkGray,
-            fontSize = 14.sp
-        )
+
+        Column(modifier = Modifier.padding(16.dp)) {
+            
+            // --- PODIUM SECTION ---
+            Text("LEADERBOARD OF YOU", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Your podium", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                // 2nd Place
+                if (playtimePerGame.size >= 2) {
+                    val secondGamePkg = playtimePerGame.keys.elementAt(1)
+                    PodiumCard(installedGames, secondGamePkg, playtimePerGame[secondGamePkg] ?: 0, "2ND", 120.dp)
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+
+                // 1st Place
+                if (playtimePerGame.isNotEmpty()) {
+                    val firstGamePkg = playtimePerGame.keys.elementAt(0)
+                    PodiumCard(installedGames, firstGamePkg, playtimePerGame[firstGamePkg] ?: 0, "1ST", 160.dp)
+                }
+
+                // 3rd Place
+                if (playtimePerGame.size >= 3) {
+                    val thirdGamePkg = playtimePerGame.keys.elementAt(2)
+                    PodiumCard(installedGames, thirdGamePkg, playtimePerGame[thirdGamePkg] ?: 0, "3RD", 100.dp)
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(32.dp))
+
+            // --- SESSION STATS SECTION ---
+            Text("SESSION STATS", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Session stats", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard(
+                    title = "Sessions",
+                    value = "$totalSessions",
+                    subtitle = "Total played",
+                    modifier = Modifier.weight(1f)
+                )
+                StatCard(
+                    title = "Longest session",
+                    value = formatDuration(longestSession),
+                    subtitle = "Single sitting",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+}
+
+// --- STATS COMPONENTS ---
+@Composable
+fun PodiumCard(games: List<Game>, packageName: String, duration: Long, rank: String, height: androidx.compose.ui.unit.Dp) {
+    val game = games.find { it.packageName == packageName }
+    
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+    ) {
+        if (game != null) {
+            Image(
+                bitmap = game.icon,
+                contentDescription = null,
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(game.name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formatDuration(duration), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        
+        // The colored podium block
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height)
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(if (rank == "1ST") Color(0xFF6750A4).copy(alpha = 0.5f) else Color(0xFF1D1B20)),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Text(
+                text = rank, 
+                color = if (rank == "1ST") Color(0xFFFFD700) else Color.Gray, 
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun StatCard(title: String, value: String, subtitle: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B20)),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(title, color = Color.Gray, fontSize = 12.sp)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(value, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(subtitle, color = Color.DarkGray, fontSize = 11.sp)
+        }
     }
 }
 
