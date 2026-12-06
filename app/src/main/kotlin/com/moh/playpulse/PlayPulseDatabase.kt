@@ -56,7 +56,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         return totalDuration
     }
 
-    // NEW: Get total playtime grouped by game (Returns a Map of PackageName to Total Milliseconds)
     fun getPlaytimePerGame(): Map<String, Long> {
         val db = this.readableDatabase
         val map = mutableMapOf<String, Long>()
@@ -72,7 +71,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         return map
     }
 
-    // NEW: Get total number of sessions
     fun getTotalSessionCount(): Int {
         val db = this.readableDatabase
         val cursor = db.rawQuery("SELECT COUNT(*) FROM sessions", null)
@@ -84,7 +82,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         return count
     }
 
-    // NEW: Get the longest single session
     fun getLongestSession(): Long {
         val db = this.readableDatabase
         val cursor = db.rawQuery("SELECT MAX(duration) FROM sessions", null)
@@ -94,5 +91,24 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         }
         cursor.close()
         return maxDuration
+    }
+
+    // NEW FUNCTION: Calculates the peak play hour
+    fun getPeakPlayHour(): Int {
+        val db = this.readableDatabase
+        var peakHour = -1
+
+        // Groups by the hour extracted from the startTime (converted from ms to seconds, then to local time)
+        val cursor = db.rawQuery(
+            "SELECT strftime('%H', startTime / 1000, 'unixepoch', 'localtime') as hour, SUM(duration) as total_duration " +
+            "FROM sessions GROUP BY hour ORDER BY total_duration DESC LIMIT 1", 
+            null
+        )
+        
+        if (cursor.moveToFirst()) {
+            peakHour = cursor.getInt(0)
+        }
+        cursor.close()
+        return peakHour
     }
 }
