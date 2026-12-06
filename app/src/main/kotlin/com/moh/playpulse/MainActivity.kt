@@ -42,6 +42,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 data class Game(
     val name: String,
@@ -81,6 +84,7 @@ fun PlayPulseApp() {
     var totalSessions by remember { mutableStateOf(0) }
     var longestSession by remember { mutableStateOf(0L) }
     var peakHour by remember { mutableStateOf(-1) }
+    var weeklyPlaytime by remember { mutableStateOf<List<Long>>(emptyList()) } // NEW
     
     val db = remember { PlayPulseDatabase(context) }
     val prefs = remember { context.getSharedPreferences("PlayPulsePrefs", Context.MODE_PRIVATE) }
@@ -91,6 +95,7 @@ fun PlayPulseApp() {
         totalSessions = db.getTotalSessionCount()
         longestSession = db.getLongestSession()
         peakHour = db.getPeakPlayHour()
+        weeklyPlaytime = db.getWeeklyPlaytime() // NEW
     }
 
     LaunchedEffect(Unit) {
@@ -166,7 +171,8 @@ fun PlayPulseApp() {
                 installedGames = installedGames,
                 totalSessions = totalSessions,
                 longestSession = longestSession,
-                peakHour = peakHour
+                peakHour = peakHour,
+                weeklyPlaytime = weeklyPlaytime // NEW
             )
         }
     }
@@ -217,7 +223,8 @@ fun StatsScreen(
     installedGames: List<Game>,
     totalSessions: Int,
     longestSession: Long,
-    peakHour: Int
+    peakHour: Int,
+    weeklyPlaytime: List<Long> // NEW
 ) {
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -278,6 +285,23 @@ fun StatsScreen(
             
             Spacer(modifier = Modifier.height(32.dp))
 
+            // --- NEW: WEEKLY BAR CHART ---
+            Text("PLAYED THIS WEEK", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Weekly overview", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(12.dp))
+            
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B20)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    WeeklyBarChart(weeklyPlaytime)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
             // --- PLAY CLOCK SECTION ---
             Text("WHEN YOU PLAY", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("Play clock", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -335,6 +359,67 @@ fun StatsScreen(
     }
 }
 
+// --- NEW: WEEKLY BAR CHART COMPOSABLE ---
+@Composable
+fun WeeklyBarChart(weeklyPlaytime: List<Long>) {
+    val days = listOf("M", "T", "W", "T", "F", "S", "S")
+    val maxPlaytime = weeklyPlaytime.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(150.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            weeklyPlaytime.forEachIndexed { index, playtime ->
+                val heightFraction = playtime.toFloat() / maxPlaytime.toFloat()
+                // Ensure there's a tiny visible bar even if 0
+                val barHeight = (150.dp * heightFraction).coerceAtLeast(4.dp) 
+                
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom
+                ) {
+                    if (playtime > 0) {
+                        Text(
+                            text = formatDuration(playtime), 
+                            color = Color.Gray, 
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(barHeight)
+                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                            .background(if (index == 6) Color(0xFFFFD700) else Color(0xFF6750A4)) // Highlight today
+                    )
+                }
+            }
+        }
+        
+        Spacer(modifier = Modifier.height(8.dp))
+        
+        // Day Labels
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            days.forEachIndexed { index, day ->
+                Text(
+                    text = day,
+                    color = if (index == 6) Color(0xFFFFD700) else Color.Gray,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
 // --- PLAY CLOCK CANVAS ---
 @Composable
 fun PlayClockCanvas(peakHour: Int) {
@@ -373,7 +458,7 @@ fun PodiumCard(
     
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.fillMaxWidth() // Using the modifier passed from the Row
+        modifier = modifier.fillMaxWidth() 
     ) {
         if (game != null) {
             Image(

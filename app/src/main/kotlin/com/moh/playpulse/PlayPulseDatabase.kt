@@ -93,12 +93,10 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         return maxDuration
     }
 
-    // NEW FUNCTION: Calculates the peak play hour
     fun getPeakPlayHour(): Int {
         val db = this.readableDatabase
         var peakHour = -1
 
-        // Groups by the hour extracted from the startTime (converted from ms to seconds, then to local time)
         val cursor = db.rawQuery(
             "SELECT strftime('%H', startTime / 1000, 'unixepoch', 'localtime') as hour, SUM(duration) as total_duration " +
             "FROM sessions GROUP BY hour ORDER BY total_duration DESC LIMIT 1", 
@@ -110,5 +108,35 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         }
         cursor.close()
         return peakHour
+    }
+
+    fun getWeeklyPlaytime(): List<Long> {
+        val db = this.readableDatabase
+        val weekData = mutableListOf<Long>()
+        val calendar = Calendar.getInstance()
+        
+        // Start at midnight today
+        calendar.set(Calendar.HOUR_OF_DAY, 0)
+        calendar.set(Calendar.MINUTE, 0)
+        calendar.set(Calendar.SECOND, 0)
+        calendar.set(Calendar.MILLISECOND, 0)
+        
+        for (i in 6 downTo 0) {
+            val dayCal = calendar.clone() as Calendar
+            dayCal.add(Calendar.DAY_OF_YEAR, -i)
+            val startOfDay = dayCal.timeInMillis
+            
+            dayCal.add(Calendar.DAY_OF_YEAR, 1)
+            val endOfDay = dayCal.timeInMillis - 1
+            
+            val cursor = db.rawQuery("SELECT SUM(duration) FROM sessions WHERE startTime >= ? AND startTime <= ?", arrayOf(startOfDay.toString(), endOfDay.toString()))
+            var total = 0L
+            if (cursor.moveToFirst()) {
+                total = cursor.getLong(0)
+            }
+            cursor.close()
+            weekData.add(total)
+        }
+        return weekData
     }
 }
