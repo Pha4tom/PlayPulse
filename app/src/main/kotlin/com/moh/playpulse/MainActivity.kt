@@ -1,8 +1,13 @@
 package com.moh.playpulse
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -43,7 +48,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -55,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
 
 // --- COLOR PALETTE ---
 val BgDark = Color(0xFF0F0F13)
@@ -62,6 +67,7 @@ val SurfaceDark = Color(0xFF1C1B22)
 val SurfaceBorder = Color(0xFF333138)
 val AccentPurple = Color(0xFF8A64D6)
 val GoldAccent = Color(0xFFFFD700)
+val DangerRed = Color(0xFFE53935)
 
 // --- CUSTOM VECTOR ICONS ---
 val GamepadIcon: ImageVector by lazy {
@@ -75,7 +81,6 @@ val GamepadIcon: ImageVector by lazy {
         }
     }.build()
 }
-
 val AnalyticsIcon: ImageVector by lazy {
     ImageVector.Builder(name = "Analytics", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
         path(fill = SolidColor(Color.White)) {
@@ -89,7 +94,6 @@ val AnalyticsIcon: ImageVector by lazy {
         }
     }.build()
 }
-
 val SettingsIcon: ImageVector by lazy {
     ImageVector.Builder(name = "Settings", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
         path(fill = SolidColor(Color.White)) {
@@ -118,7 +122,6 @@ val SettingsIcon: ImageVector by lazy {
         }
     }.build()
 }
-
 val TrophyIcon: ImageVector by lazy {
     ImageVector.Builder(name = "Trophy", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
         path(fill = SolidColor(Color.White)) {
@@ -135,7 +138,6 @@ val TrophyIcon: ImageVector by lazy {
         }
     }.build()
 }
-
 val FireIcon: ImageVector by lazy {
     ImageVector.Builder(name = "Fire", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
         path(fill = SolidColor(Color.White)) {
@@ -176,6 +178,8 @@ fun PlayPulseApp() {
     val lifecycleOwner = LocalLifecycleOwner.current
     
     var currentScreen by remember { mutableStateOf("launcher") }
+    var selectedGameDetailPkg by remember { mutableStateOf<String?>(null) }
+    
     var installedGames by remember { mutableStateOf<List<Game>>(emptyList()) }
     var allAvailableApps by remember { mutableStateOf<List<Game>>(emptyList()) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -249,6 +253,21 @@ fun PlayPulseApp() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Handle Game Detail Navigation
+    if (selectedGameDetailPkg != null) {
+        val game = installedGames.find { it.packageName == selectedGameDetailPkg }
+        if (game != null) {
+            GameDetailScreen(
+                game = game,
+                db = db,
+                onBack = { selectedGameDetailPkg = null }
+            )
+            return // Early return so we don't draw the bottom nav
+        } else {
+            selectedGameDetailPkg = null
+        }
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = SurfaceDark) {
@@ -293,7 +312,8 @@ fun PlayPulseApp() {
                 modifier = Modifier.padding(paddingValues), playtimePerGame = playtimePerGame, installedGames = installedGames,
                 totalSessions = totalSessions, longestSession = longestSession, avgSession = avgSession, playStreak = playStreak,
                 peakHour = peakHour, weeklyPlaytime = weeklyPlaytime, hourlyPlaytime = hourlyPlaytime,
-                uniqueGames = uniqueGames, hasEarlyBird = hasEarlyBird, hasNightOwl = hasNightOwl
+                uniqueGames = uniqueGames, hasEarlyBird = hasEarlyBird, hasNightOwl = hasNightOwl,
+                onPodiumClick = { pkg -> selectedGameDetailPkg = pkg }
             )
         }
     }
@@ -325,6 +345,67 @@ fun PlayPulseApp() {
                 context.startActivity(Intent.createChooser(sendIntent, "Export Session Data"))
             }
         )
+    }
+}
+
+// --- GAME DETAIL SCREEN ---
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GameDetailScreen(game: Game, db: PlayPulseDatabase, onBack: () -> Unit) {
+    var isVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { isVisible = true }
+
+    val totalTime = remember { db.getTotalPlaytimeForGame(game.packageName) }
+    val sessionCount = remember { db.getSessionCountForGame(game.packageName) }
+    val avgTime = remember { db.getAverageSessionForGame(game.packageName) }
+    val weeklyTime = remember { db.getWeeklyPlaytimeForGame(game.packageName) }
+
+    val animatedTotal by animateFloatAsState(targetValue = if (isVisible) totalTime.toFloat() else 0f, animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "total")
+    val animatedSessions by animateFloatAsState(targetValue = if (isVisible) sessionCount.toFloat() else 0f, animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "sessions")
+    val animatedAvg by animateFloatAsState(targetValue = if (isVisible) avgTime.toFloat() else 0f, animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "avg")
+
+    Column(modifier = Modifier.fillMaxSize().background(BgDark).verticalScroll(rememberScrollState())) {
+        TopAppBar(
+            title = { Text(game.name, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color.White) },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = BgDark)
+        )
+
+        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Hero Image
+            Image(
+                bitmap = game.icon,
+                contentDescription = game.name,
+                modifier = Modifier.size(120.dp).clip(RoundedCornerShape(24.dp)).border(2.dp, SurfaceBorder, RoundedCornerShape(24.dp))
+            )
+            
+            Spacer(modifier = Modifier.height(24.dp))
+            
+            // All-Time Stats
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("Total Time", formatDuration(animatedTotal.toLong()), "All time", Modifier.weight(1f))
+                StatCard("Sessions", "${animatedSessions.toInt()}", "Total played", Modifier.weight(1f))
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("Average", formatDuration(animatedAvg.toLong()), "Per session", Modifier.weight(1f))
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            // Weekly Chart for this game
+            SectionHeader("LAST 7 DAYS", "Recent activity")
+            Spacer(modifier = Modifier.height(16.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), border = BorderStroke(1.dp, SurfaceBorder), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(20.dp)) { WeeklyBarChart(weeklyTime, isVisible) }
+            }
+            
+            Spacer(modifier = Modifier.height(40.dp))
+        }
     }
 }
 
@@ -390,6 +471,10 @@ fun LauncherScreen(
                     }
                 }
             }
+            
+            // NEW: Performance Card
+            item(span = { GridItemSpan(maxLineSpan) }) { PerformanceCard() }
+            
             item(span = { GridItemSpan(maxLineSpan) }) { TodayStatsCard(todayPlaytime) }
             
             items(installedGames, key = { it.packageName }) { game ->
@@ -405,6 +490,70 @@ fun LauncherScreen(
                 }
             }
         }
+    }
+}
+
+// --- PERFORMANCE MONITOR ---
+@Composable
+fun PerformanceCard() {
+    val context = LocalContext.current
+    var batteryLevel by remember { mutableStateOf(0) }
+    var batteryTemp by remember { mutableStateOf(0f) }
+    var ramUsed by remember { mutableStateOf(0L) }
+    var totalRam by remember { mutableStateOf(0L) }
+    var storageUsed by remember { mutableStateOf(0L) }
+    var totalStorage by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            // Battery
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            batteryLevel = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            batteryTemp = (batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
+
+            // RAM
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val mi = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            ramUsed = mi.totalMem - mi.availMem
+            totalRam = mi.totalMem
+
+            // Storage
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val blockSize = stat.blockSizeLong
+            totalStorage = stat.blockCountLong * blockSize
+            val availableBlocks = stat.availableBlocksLong
+            storageUsed = totalStorage - (availableBlocks * blockSize)
+
+            delay(3000) // Update every 3 seconds
+        }
+    }
+
+    Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), border = BorderStroke(1.dp, SurfaceBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(SettingsIcon, null, tint = AccentPurple, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("SYSTEM STATUS", color = Color.LightGray, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                PerfStat("BATTERY", "$batteryLevel%", batteryLevel < 20)
+                PerfStat("TEMP", "${batteryTemp.toInt()}°C", batteryTemp > 40f)
+                PerfStat("RAM", "${(ramUsed * 100 / totalRam)}%", (ramUsed * 100 / totalRam) > 85)
+                PerfStat("DISK", "${(storageUsed * 100 / totalStorage)}%", (storageUsed * 100 / totalStorage) > 90)
+            }
+        }
+    }
+}
+
+@Composable
+fun PerfStat(label: String, value: String, isDanger: Boolean) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = Color.Gray, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(value, color = if (isDanger) DangerRed else Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
@@ -436,7 +585,8 @@ fun AddGameDialog(allApps: List<Game>, currentGames: List<Game>, onDismiss: () -
 fun StatsScreen(
     modifier: Modifier = Modifier, playtimePerGame: Map<String, Long>, installedGames: List<Game>,
     totalSessions: Int, longestSession: Long, avgSession: Long, playStreak: Int, peakHour: Int, weeklyPlaytime: List<Long>,
-    hourlyPlaytime: List<Long>, uniqueGames: Int, hasEarlyBird: Boolean, hasNightOwl: Boolean
+    hourlyPlaytime: List<Long>, uniqueGames: Int, hasEarlyBird: Boolean, hasNightOwl: Boolean,
+    onPodiumClick: (String) -> Unit
 ) {
     var selectedBadge by remember { mutableStateOf<BadgeData?>(null) }
     var isVisible by remember { mutableStateOf(false) }
@@ -460,15 +610,15 @@ fun StatsScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
                 if (playtimePerGame.size >= 2) {
                     val pkg = playtimePerGame.keys.elementAt(1)
-                    PodiumCard(Modifier.weight(1f), installedGames, pkg, playtimePerGame[pkg] ?: 0L, "2ND", 120.dp, isVisible)
+                    PodiumCard(Modifier.weight(1f), installedGames, pkg, playtimePerGame[pkg] ?: 0L, "2ND", 120.dp, isVisible) { onPodiumClick(pkg) }
                 } else { Spacer(Modifier.weight(1f)) }
                 if (playtimePerGame.isNotEmpty()) {
                     val pkg = playtimePerGame.keys.elementAt(0)
-                    PodiumCard(Modifier.weight(1f), installedGames, pkg, playtimePerGame[pkg] ?: 0L, "1ST", 160.dp, isVisible)
+                    PodiumCard(Modifier.weight(1f), installedGames, pkg, playtimePerGame[pkg] ?: 0L, "1ST", 160.dp, isVisible) { onPodiumClick(pkg) }
                 }
                 if (playtimePerGame.size >= 3) {
                     val pkg = playtimePerGame.keys.elementAt(2)
-                    PodiumCard(Modifier.weight(1f), installedGames, pkg, playtimePerGame[pkg] ?: 0L, "3RD", 100.dp, isVisible)
+                    PodiumCard(Modifier.weight(1f), installedGames, pkg, playtimePerGame[pkg] ?: 0L, "3RD", 100.dp, isVisible) { onPodiumClick(pkg) }
                 } else { Spacer(Modifier.weight(1f)) }
             }
             
@@ -497,12 +647,10 @@ fun StatsScreen(
             Spacer(modifier = Modifier.height(16.dp))
             Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), border = BorderStroke(1.dp, SurfaceBorder), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // The 24-Hour Radial Chart
                     PlayClockCanvas(hourlyPlaytime, peakHour, isVisible)
                     
                     Spacer(modifier = Modifier.width(24.dp))
                     
-                    // The Text Persona
                     Column {
                         if (peakHour != -1) {
                             val persona = when (peakHour) {
@@ -518,7 +666,7 @@ fun StatsScreen(
                             Text(persona, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(8.dp))
                             Text("Peak Hour", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                            Text("${String.format("%02d:00", peakHour)}", color = AccentPurple, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(formatHour(peakHour), color = AccentPurple, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
                             Spacer(modifier = Modifier.height(4.dp))
                             Text("$percent% of your playtime happens in this window.", color = Color.LightGray, fontSize = 12.sp)
                         } else {
@@ -654,14 +802,10 @@ fun PlayClockCanvas(hourlyPlaytime: List<Long>, peakHour: Int, isVisible: Boolea
         val maxRadius = size.minDimension / 2 - 8.dp.toPx()
         val minRadius = maxRadius * 0.4f
         
-        // Draw 24 bars in a circle
         for (i in 0..23) {
             val playtime = hourlyPlaytime.getOrElse(i) { 0L }
             val fraction = playtime.toFloat() / maxPlaytime.toFloat()
-            
-            // Height of the bar based on percentage
             val barLength = (maxRadius - minRadius) * fraction * animatedProgress
-            
             val angleDegrees = (i * 15f) - 90f
             val angleRad = Math.toRadians(angleDegrees.toDouble())
             
@@ -677,16 +821,12 @@ fun PlayClockCanvas(hourlyPlaytime: List<Long>, peakHour: Int, isVisible: Boolea
                 else -> SurfaceBorder
             }
             
-            // Only draw a tiny dot if there's no playtime, so the ring looks complete
             if (playtime == 0L) {
                 drawCircle(color = SurfaceBorder, radius = 3.dp.toPx(), center = androidx.compose.ui.geometry.Offset(startX, startY))
             } else {
                 drawLine(
-                    color = barColor,
-                    start = androidx.compose.ui.geometry.Offset(startX, startY),
-                    end = androidx.compose.ui.geometry.Offset(endX, endY),
-                    strokeWidth = 6.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                    color = barColor, start = androidx.compose.ui.geometry.Offset(startX, startY), end = androidx.compose.ui.geometry.Offset(endX, endY),
+                    strokeWidth = 6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round
                 )
             }
         }
@@ -694,16 +834,18 @@ fun PlayClockCanvas(hourlyPlaytime: List<Long>, peakHour: Int, isVisible: Boolea
 }
 
 @Composable
-fun PodiumCard(modifier: Modifier = Modifier, games: List<Game>, packageName: String, duration: Long, rank: String, height: androidx.compose.ui.unit.Dp, isVisible: Boolean) {
+fun PodiumCard(
+    modifier: Modifier = Modifier, games: List<Game>, packageName: String, duration: Long, rank: String, height: androidx.compose.ui.unit.Dp, isVisible: Boolean,
+    onClick: () -> Unit
+) {
     val game = games.find { it.packageName == packageName }
-    
     val animatedDuration by animateFloatAsState(targetValue = if (isVisible) duration.toFloat() else 0f, animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "podiumDuration")
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.fillMaxWidth()) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.fillMaxWidth().clickable { onClick() }) {
         if (game != null) {
             Image(bitmap = game.icon, contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
             Spacer(modifier = Modifier.height(8.dp))
-            Text(game.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(game.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             Text(formatDuration(animatedDuration.toLong()), color = AccentPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(modifier = Modifier.height(12.dp))
@@ -735,7 +877,6 @@ fun StatCard(title: String, value: String, subtitle: String, modifier: Modifier 
 fun TodayStatsCard(playtimeMs: Long) {
     var isVisible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { isVisible = true }
-    
     val animatedMs by animateFloatAsState(targetValue = if (isVisible) playtimeMs.toFloat() else 0f, animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "today")
     
     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = SurfaceDark), border = BorderStroke(1.dp, SurfaceBorder), shape = RoundedCornerShape(24.dp)) {
@@ -757,12 +898,24 @@ fun GameCard(game: Game, onClick: () -> Unit, onLongClick: () -> Unit) {
     }
 }
 
+// --- UTILS ---
 fun formatDuration(ms: Long): String {
     if (ms == 0L) return "0m"
     val seconds = (ms / 1000) % 60
     val minutes = (ms / (1000 * 60)) % 60
     val hours = (ms / (1000 * 60 * 60))
     return if (hours > 0) "${hours}h ${minutes}m" else if (minutes > 0) "${minutes}m ${seconds}s" else "${seconds}s"
+}
+
+// Converts 24h int (e.g. 21) to 12h string (e.g. 9:00 PM)
+fun formatHour(hour: Int): String {
+    val amPm = if (hour < 12) "AM" else "PM"
+    val displayHour = when {
+        hour == 0 -> 12
+        hour > 12 -> hour - 12
+        else -> hour
+    }
+    return "$displayHour:00 $amPm"
 }
 
 fun getAllLaunchableApps(context: Context): List<Game> {

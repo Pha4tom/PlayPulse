@@ -213,7 +213,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         return count > 0
     }
 
-    // NEW: Get playtime for all 24 hours (Index 0 = 12 AM, Index 23 = 11 PM)
     fun getHourlyPlaytime(): List<Long> {
         val db = this.readableDatabase
         val hourlyData = MutableList(24) { 0L }
@@ -222,12 +221,58 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
             do {
                 val hour = cursor.getInt(0)
                 val total = cursor.getLong(1)
-                if (hour in 0..23) {
-                    hourlyData[hour] = total
-                }
+                if (hour in 0..23) { hourlyData[hour] = total }
             } while (cursor.moveToNext())
         }
         cursor.close()
         return hourlyData
+    }
+
+    // --- NEW GAME DETAIL QUERIES ---
+    fun getTotalPlaytimeForGame(packageName: String): Long {
+        val db = this.readableDatabase
+        val cursor = db.rawQuery("SELECT SUM(duration) FROM sessions WHERE packageName = ?", arrayOf(packageName))
+        var total = 0L
+        if (cursor.moveToFirst()) { total = cursor.getLong(0) }
+        cursor.close()
+        return total
+    }
+
+    fun getSessionCountForGame(packageName: String): Int {
+        val db = this.readableDatabase
+        val cursor = db.rawQuery("SELECT COUNT(*) FROM sessions WHERE packageName = ?", arrayOf(packageName))
+        var count = 0
+        if (cursor.moveToFirst()) { count = cursor.getInt(0) }
+        cursor.close()
+        return count
+    }
+
+    fun getAverageSessionForGame(packageName: String): Long {
+        val count = getSessionCountForGame(packageName)
+        if (count == 0) return 0L
+        val total = getTotalPlaytimeForGame(packageName)
+        return total / count
+    }
+
+    fun getWeeklyPlaytimeForGame(packageName: String): List<Long> {
+        val db = this.readableDatabase
+        val weekData = mutableListOf<Long>()
+        val calendar = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        for (i in 6 downTo 0) {
+            val dayCal = calendar.clone() as Calendar
+            dayCal.add(Calendar.DAY_OF_YEAR, -i)
+            val start = dayCal.timeInMillis
+            dayCal.add(Calendar.DAY_OF_YEAR, 1)
+            val end = dayCal.timeInMillis - 1
+            
+            val cursor = db.rawQuery("SELECT SUM(duration) FROM sessions WHERE packageName = ? AND startTime >= ? AND startTime <= ?", arrayOf(packageName, start.toString(), end.toString()))
+            var total = 0L
+            if (cursor.moveToFirst()) { total = cursor.getLong(0) }
+            cursor.close()
+            weekData.add(total)
+        }
+        return weekData
     }
 }
