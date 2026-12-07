@@ -253,7 +253,6 @@ fun PlayPulseApp() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Handle Game Detail Navigation
     if (selectedGameDetailPkg != null) {
         val game = installedGames.find { it.packageName == selectedGameDetailPkg }
         if (game != null) {
@@ -262,7 +261,7 @@ fun PlayPulseApp() {
                 db = db,
                 onBack = { selectedGameDetailPkg = null }
             )
-            return // Early return so we don't draw the bottom nav
+            return
         } else {
             selectedGameDetailPkg = null
         }
@@ -348,7 +347,6 @@ fun PlayPulseApp() {
     }
 }
 
-// --- GAME DETAIL SCREEN ---
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GameDetailScreen(game: Game, db: PlayPulseDatabase, onBack: () -> Unit) {
@@ -376,7 +374,6 @@ fun GameDetailScreen(game: Game, db: PlayPulseDatabase, onBack: () -> Unit) {
         )
 
         Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            // Hero Image
             Image(
                 bitmap = game.icon,
                 contentDescription = game.name,
@@ -385,7 +382,6 @@ fun GameDetailScreen(game: Game, db: PlayPulseDatabase, onBack: () -> Unit) {
             
             Spacer(modifier = Modifier.height(24.dp))
             
-            // All-Time Stats
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("Total Time", formatDuration(animatedTotal.toLong()), "All time", Modifier.weight(1f))
                 StatCard("Sessions", "${animatedSessions.toInt()}", "Total played", Modifier.weight(1f))
@@ -397,7 +393,6 @@ fun GameDetailScreen(game: Game, db: PlayPulseDatabase, onBack: () -> Unit) {
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // Weekly Chart for this game
             SectionHeader("LAST 7 DAYS", "Recent activity")
             Spacer(modifier = Modifier.height(16.dp))
             Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), border = BorderStroke(1.dp, SurfaceBorder), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
@@ -472,7 +467,6 @@ fun LauncherScreen(
                 }
             }
             
-            // NEW: Performance Card
             item(span = { GridItemSpan(maxLineSpan) }) { PerformanceCard() }
             
             item(span = { GridItemSpan(maxLineSpan) }) { TodayStatsCard(todayPlaytime) }
@@ -493,7 +487,6 @@ fun LauncherScreen(
     }
 }
 
-// --- PERFORMANCE MONITOR ---
 @Composable
 fun PerformanceCard() {
     val context = LocalContext.current
@@ -506,27 +499,24 @@ fun PerformanceCard() {
 
     LaunchedEffect(Unit) {
         while (true) {
-            // Battery
             val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
             batteryLevel = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             batteryTemp = (batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
 
-            // RAM
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val mi = ActivityManager.MemoryInfo()
             am.getMemoryInfo(mi)
             ramUsed = mi.totalMem - mi.availMem
             totalRam = mi.totalMem
 
-            // Storage
             val stat = StatFs(Environment.getDataDirectory().path)
             val blockSize = stat.blockSizeLong
             totalStorage = stat.blockCountLong * blockSize
             val availableBlocks = stat.availableBlocksLong
             storageUsed = totalStorage - (availableBlocks * blockSize)
 
-            delay(3000) // Update every 3 seconds
+            delay(3000)
         }
     }
 
@@ -541,8 +531,13 @@ fun PerformanceCard() {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 PerfStat("BATTERY", "$batteryLevel%", batteryLevel < 20)
                 PerfStat("TEMP", "${batteryTemp.toInt()}°C", batteryTemp > 40f)
-                PerfStat("RAM", "${(ramUsed * 100 / totalRam)}%", (ramUsed * 100 / totalRam) > 85)
-                PerfStat("DISK", "${(storageUsed * 100 / totalStorage)}%", (storageUsed * 100 / totalStorage) > 90)
+                
+                // SAFE MATH CHECKS HERE
+                val ramPercent = if (totalRam > 0) (ramUsed * 100 / totalRam) else 0
+                PerfStat("RAM", "$ramPercent%", ramPercent > 85)
+                
+                val storagePercent = if (totalStorage > 0) (storageUsed * 100 / totalStorage) else 0
+                PerfStat("DISK", "$storagePercent%", storagePercent > 90)
             }
         }
     }
@@ -898,16 +893,14 @@ fun GameCard(game: Game, onClick: () -> Unit, onLongClick: () -> Unit) {
     }
 }
 
-// --- UTILS ---
 fun formatDuration(ms: Long): String {
-    if (ms == 0L) return "0m"
+    if (ms <= 0L) return "0m"
     val seconds = (ms / 1000) % 60
     val minutes = (ms / (1000 * 60)) % 60
     val hours = (ms / (1000 * 60 * 60))
     return if (hours > 0) "${hours}h ${minutes}m" else if (minutes > 0) "${minutes}m ${seconds}s" else "${seconds}s"
 }
 
-// Converts 24h int (e.g. 21) to 12h string (e.g. 9:00 PM)
 fun formatHour(hour: Int): String {
     val amPm = if (hour < 12) "AM" else "PM"
     val displayHour = when {
