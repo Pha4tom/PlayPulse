@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -83,6 +84,7 @@ fun PlayPulseApp() {
     var installedGames by remember { mutableStateOf<List<Game>>(emptyList()) }
     var allAvailableApps by remember { mutableStateOf<List<Game>>(emptyList()) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
     
     var hasPermission by remember { mutableStateOf(false) }
     
@@ -99,14 +101,23 @@ fun PlayPulseApp() {
     val syncManager = remember { UsageSyncManager(context, db) }
     val prefs = remember { context.getSharedPreferences("PlayPulsePrefs", Context.MODE_PRIVATE) }
 
+    // Updated to sort by recently played
     fun loadGames() {
         val allApps = getAllLaunchableApps(context)
         allAvailableApps = allApps
         val manualGames = prefs.getStringSet("manual_games", emptySet()) ?: emptySet()
         val hiddenGames = prefs.getStringSet("hidden_games", emptySet()) ?: emptySet()
+        val lastPlayedMap = db.getLastPlayedTimes()
+
         val autoDetected = allApps.filter { isGame(context, it.packageName) }
         val combined = (autoDetected + allApps.filter { manualGames.contains(it.packageName) }).distinctBy { it.packageName }
-        installedGames = combined.filter { !hiddenGames.contains(it.packageName) }.sortedBy { it.name }
+        
+        installedGames = combined
+            .filter { !hiddenGames.contains(it.packageName) }
+            .sortedWith(
+                compareByDescending<Game> { lastPlayedMap[it.packageName] ?: 0L }
+                .thenBy { it.name }
+            )
     }
 
     fun refreshData() {
@@ -124,10 +135,10 @@ fun PlayPulseApp() {
         hasPermission = syncManager.hasUsagePermission()
         if (hasPermission) { syncManager.syncData() }
         refreshData()
+        loadGames() // Refresh sorting when returning to app
     }
 
     LaunchedEffect(Unit) {
-        loadGames()
         performSyncAndRefresh()
     }
 
@@ -175,6 +186,7 @@ fun PlayPulseApp() {
                     if (launchIntent != null) context.startActivity(launchIntent)
                 },
                 onAddClick = { showAddDialog = true },
+                onSettingsClick = { showSettingsDialog = true },
                 onGameLongClick = { game ->
                     val hidden = prefs.getStringSet("hidden_games", emptySet())?.toMutableSet() ?: mutableSetOf()
                     hidden.add(game.packageName)
@@ -214,17 +226,95 @@ fun PlayPulseApp() {
             }
         )
     }
+
+    if (showSettingsDialog) {
+        SettingsDialog(
+            onDismiss = { showSettingsDialog = false },
+            onClearData = {
+                db.clearAllSessions()
+                refreshData()
+                showSettingsDialog = false
+                Toast.makeText(context, "All data cleared", Toast.LENGTH_SHORT).show()
+            },
+            onExportData = {
+                val csvData = db.getAllSessionsForExport()
+                val sendIntent = Intent().apply {
+                    action = Intent.ACTION_SEND
+                    putExtra(Intent.EXTRA_TEXT, csvData)
+                    type = "text/plain"
+                }
+                context.startActivity(Intent.createChooser(sendIntent, "Export Session Data"))
+            }
+        )
+    }
+}
+
+// --- SETTINGS DIALOG ---
+@Composable
+fun SettingsDialog(
+    onDismiss: () -> Unit,
+    onClearData: () -> Unit,
+    onExportData: () -> Unit
+) {
+    var showConfirmClear by remember { mutableStateOf(false) }
+
+    if (showConfirmClear) {
+        AlertDialog(
+            onDismissRequest = { showConfirmClear = false },
+            title = { Text("Are you sure?", color = Color.White) },
+            text = { Text("This will permanently delete all your playtime history. This cannot be undone.", color = Color.LightGray) },
+            confirmButton = {
+                TextButton(onClick = onClearData) { Text("Delete Everything", color = Color.Red) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmClear = false }) { Text("Cancel", color = Color.Gray) }
+            },
+            containerColor = Color(0xFF1D1B20)
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Settings", color = Color.White) },
+            text = {
+                Column {
+                    Button(
+                        onClick = onExportData,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6750A4))
+                    ) {
+                        Text("Export Data to CSV")
+                    }
+                    Button(
+                        onClick = { showConfirmClear = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.Red.copy(alpha = 0.2f), contentColor = Color.Red)
+                    ) {
+                        Text("Clear All Playtime Data")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismiss) { Text("Close", color = Color.Gray) }
+            },
+            containerColor = Color(0xFF1D1B20)
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LauncherScreen(
     modifier: Modifier = Modifier, installedGames: List<Game>, todayPlaytime: Long, hasPermission: Boolean,
-    onRequestPermission: () -> Unit, onGameClick: (Game) -> Unit, onAddClick: () -> Unit, onGameLongClick: (Game) -> Unit
+    onRequestPermission: () -> Unit, onGameClick: (Game) -> Unit, onAddClick: () -> Unit, onSettingsClick: () -> Unit, onGameLongClick: (Game) -> Unit
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("PlayPulse", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.White) },
+            actions = {
+                IconButton(onClick = onSettingsClick) {
+                    Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.Gray)
+                }
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141218))
         )
 
@@ -241,7 +331,7 @@ fun LauncherScreen(
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("Enable Automatic Tracking", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text("Grant Usage Access permission so PlayPulse can track your playtime automatically, even if you launch games outside this app.", color = Color.LightGray, fontSize = 12.sp)
+                            Text("Grant Usage Access permission so PlayPulse can track your playtime automatically.", color = Color.LightGray, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(12.dp))
                             Button(onClick = onRequestPermission) { Text("Grant Permission") }
                         }
@@ -311,7 +401,6 @@ fun StatsScreen(
         )
         Column(modifier = Modifier.padding(16.dp)) {
             
-            // --- PODIUM SECTION ---
             Text("LEADERBOARD OF YOU", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("Your podium", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
@@ -332,7 +421,6 @@ fun StatsScreen(
             
             Spacer(modifier = Modifier.height(32.dp))
 
-            // --- WEEKLY BAR CHART ---
             Text("PLAYED THIS WEEK", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("Weekly overview", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
@@ -342,19 +430,16 @@ fun StatsScreen(
             
             Spacer(modifier = Modifier.height(32.dp))
 
-            // --- SESSION STATS ---
             Text("SESSION STATS", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("Session stats", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
             
-            // Row 1: Sessions & Avg Session
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("Sessions", "$totalSessions", "Total played", Modifier.weight(1f))
                 StatCard("Average session", formatDuration(avgSession), "Quick rounds", Modifier.weight(1f))
             }
             Spacer(modifier = Modifier.height(12.dp))
             
-            // Row 2: Longest Session & Streak
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("Longest session", formatDuration(longestSession), "Single sitting", Modifier.weight(1f))
                 StatCard("Play streak", "$playStreak days", "Keep it going! 🔥", Modifier.weight(1f))
@@ -362,7 +447,6 @@ fun StatsScreen(
             
             Spacer(modifier = Modifier.height(32.dp))
 
-            // --- PLAY CLOCK ---
             Text("WHEN YOU PLAY", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("Play clock", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
@@ -378,27 +462,21 @@ fun StatsScreen(
             
             Spacer(modifier = Modifier.height(32.dp))
 
-            // --- BADGES ---
             Text("THIS WEEK'S BADGES", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("Weekly badges", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
             
-            BadgesGrid(
-                longestSession = longestSession,
-                playStreak = playStreak,
-                totalSessions = totalSessions
-            )
+            BadgesGrid(longestSession = longestSession, playStreak = playStreak, totalSessions = totalSessions)
             
             Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }
 
-// --- BADGES GRID ---
 @Composable
 fun BadgesGrid(longestSession: Long, playStreak: Int, totalSessions: Int) {
     val badges = listOf(
-        BadgeData("🏃", "Marathon", longestSession >= 60 * 60 * 1000), // 1 hour
+        BadgeData("🏃", "Marathon", longestSession >= 60 * 60 * 1000),
         BadgeData("🌅", "Early Bird", false),
         BadgeData("🦉", "Night Owl", false),
         BadgeData("🔥", "On a streak", playStreak >= 3),
@@ -414,25 +492,13 @@ fun BadgesGrid(longestSession: Long, playStreak: Int, totalSessions: Int) {
     ) {
         items(badges) { badge ->
             Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (badge.isUnlocked) Color(0xFF6750A4).copy(alpha = 0.3f) else Color(0xFF1D1B20)
-                ),
+                colors = CardDefaults.cardColors(containerColor = if (badge.isUnlocked) Color(0xFF6750A4).copy(alpha = 0.3f) else Color(0xFF1D1B20)),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.fillMaxSize().padding(8.dp)
-                ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxSize().padding(8.dp)) {
                     Text(badge.emoji, fontSize = 24.sp, color = if (badge.isUnlocked) Color.White else Color.DarkGray)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = badge.name,
-                        color = if (badge.isUnlocked) Color.White else Color.Gray,
-                        fontSize = 11.sp,
-                        textAlign = TextAlign.Center,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(badge.name, color = if (badge.isUnlocked) Color.White else Color.Gray, fontSize = 11.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
                 }
             }
         }
