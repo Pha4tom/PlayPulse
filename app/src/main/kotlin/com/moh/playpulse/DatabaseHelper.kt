@@ -1,19 +1,19 @@
 package com.moh.playpulse
 
-import android.app.AppOpsManager
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import android.os.Process
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Calendar
 
 class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
-        val createTable = """
+        db.execSQL(
+            """
             CREATE TABLE sessions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 packageName TEXT,
@@ -22,28 +22,70 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
                 duration INTEGER,
                 UNIQUE(packageName, startTime) ON CONFLICT IGNORE
             )
-        """.trimIndent()
-        db.execSQL(createTable)
+            """.trimIndent()
+        )
     }
 
+    // NEVER drop the table here. Your history is the whole point of the app.
+    // To change the schema, bump the version in the constructor and add a step:
+    // if (oldVersion < 4) db.execSQL("ALTER TABLE sessions ADD COLUMN ...")
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS sessions")
-        onCreate(db)
     }
+
+    // NOTE: no db.close() anywhere. SQLiteOpenHelper manages one shared connection.
+    // Closing it after every write can crash other threads that are mid-query.
 
     fun insertSession(packageName: String, startTime: Long, endTime: Long, duration: Long) {
-        val db = this.writableDatabase
         val values = ContentValues().apply {
             put("packageName", packageName)
             put("startTime", startTime)
             put("endTime", endTime)
             put("duration", duration)
         }
-        db.insertWithOnConflict("sessions", null, values, SQLiteDatabase.CONFLICT_IGNORE)
-        db.close()
+        writableDatabase.insertWithOnConflict("sessions", null, values, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
-    // --- EXISTING QUERIES ---
+    private fun localDate(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
+
+    /**
+     * If this chunk starts within mergeGapMs of the end of the game's latest session
+     * (same local day), glue it onto that session. Otherwise create a new session,
+     * but only if it is at least minNewMs long.
+     */
+    @Synchronized
+    fun addOrExtendSession(packageName: String, start: Long, end: Long, mergeGapMs: Long, minNewMs: Long) {
+        if (end <= start) return
+        val db = writableDatabase
+        var lastId = -1L
+        var lastStart = 0L
+        var lastEnd = 0L
+        db.rawQuery(
+            "SELECT id, startTime, endTime FROM sessions WHERE packageName = ? ORDER BY startTime DESC LIMIT 1",
+            arrayOf(packageName)
+        ).use { c ->
+            if (c.moveToFirst()) {
+                lastId = c.getLong(0); lastStart = c.getLong(1); lastEnd = c.getLong(2)
+            }
+        }
+
+        if (lastId != -1L && start >= lastStart && start <= lastEnd + mergeGapMs &&
+            localDate(lastStart) == localDate(start)
+        ) {
+            val newEnd = maxOf(lastEnd, end)
+            if (newEnd == lastEnd) return
+            val v = ContentValues().apply {
+                put("endTime", newEnd)
+                put("duration", newEnd - lastStart)
+            }
+            db.update("sessions", v, "id = ?", arrayOf(lastId.toString()))
+            return
+        }
+
+        if (end - start < minNewMs) return
+        insertSession(packageName, start, end, end - start)
+    }
+
+    // --- QUERIES ---
     fun getTodayPlaytime(): Long {
         val db = this.readableDatabase
         val calendar = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
@@ -56,7 +98,7 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
 
     fun getPlaytimePerGame(): Map<String, Long> {
         val db = this.readableDatabase
-        val map = mutableMapOf<String, Long>()
+        val map = linkedMapOf<String, Long>()
         val cursor = db.rawQuery("SELECT packageName, SUM(duration) FROM sessions GROUP BY packageName ORDER BY SUM(duration) DESC", null)
         if (cursor.moveToFirst()) { do { map[cursor.getString(0)] = cursor.getLong(1) } while (cursor.moveToNext()) }
         cursor.close()
@@ -81,13 +123,34 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         return max
     }
 
+    // Time is spread across the hours it actually covered, not dumped into the start hour.
+    fun getHourlyPlaytime(): List<Long> {
+        val hourly = MutableList(24) { 0L }
+        val zone = ZoneId.systemDefault()
+        readableDatabase.rawQuery("SELECT startTime, endTime FROM sessions", null).use { c ->
+            while (c.moveToNext()) {
+                var t = c.getLong(0)
+                val end = c.getLong(1)
+                while (t < end) {
+                    val z = Instant.ofEpochMilli(t).atZone(zone)
+                    val nextHour = z.truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant().toEpochMilli()
+                    val segEnd = minOf(end, nextHour)
+                    hourly[z.hour] = hourly[z.hour] + (segEnd - t)
+                    t = segEnd
+                }
+            }
+        }
+        return hourly
+    }
+
     fun getPeakPlayHour(): Int {
-        val db = this.readableDatabase
-        var peak = -1
-        val cursor = db.rawQuery("SELECT strftime('%H', startTime / 1000, 'unixepoch', 'localtime') as hour, SUM(duration) as total FROM sessions GROUP BY hour ORDER BY total DESC LIMIT 1", null)
-        if (cursor.moveToFirst()) { peak = cursor.getInt(0) }
-        cursor.close()
-        return peak
+        val hourly = getHourlyPlaytime()
+        var bestHour = -1
+        var bestValue = 0L
+        for (h in 0..23) {
+            if (hourly[h] > bestValue) { bestValue = hourly[h]; bestHour = h }
+        }
+        return bestHour
     }
 
     fun getWeeklyPlaytime(): List<Long> {
@@ -135,7 +198,7 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         todayCal.add(Calendar.DAY_OF_YEAR, -1)
         val yesterdayStr = format.format(todayCal.time)
         if (days[0] != todayStr && days[0] != yesterdayStr) return 0
-        var checkCal = if (days[0] == todayStr) Calendar.getInstance() else todayCal
+        val checkCal = if (days[0] == todayStr) Calendar.getInstance() else todayCal
         for (day in days) {
             if (day == format.format(checkCal.time)) { streak++; checkCal.add(Calendar.DAY_OF_YEAR, -1) } else { break }
         }
@@ -152,9 +215,7 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
     }
 
     fun clearAllSessions() {
-        val db = this.writableDatabase
-        db.execSQL("DELETE FROM sessions")
-        db.close()
+        writableDatabase.execSQL("DELETE FROM sessions")
     }
 
     fun getAllSessionsForExport(): String {
@@ -164,15 +225,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         if (cursor.moveToFirst()) { do { sb.append("${cursor.getString(0)},${cursor.getLong(1)},${cursor.getLong(2)},${cursor.getLong(3)}\n") } while (cursor.moveToNext()) }
         cursor.close()
         return sb.toString()
-    }
-
-    fun getHourlyPlaytime(): List<Long> {
-        val db = this.readableDatabase
-        val hourlyData = MutableList(24) { 0L }
-        val cursor = db.rawQuery("SELECT CAST(strftime('%H', startTime / 1000, 'unixepoch', 'localtime') AS INTEGER) as hour, SUM(duration) FROM sessions GROUP BY hour", null)
-        if (cursor.moveToFirst()) { do { val h = cursor.getInt(0); if (h in 0..23) hourlyData[h] = cursor.getLong(1) } while (cursor.moveToNext()) }
-        cursor.close()
-        return hourlyData
     }
 
     fun getTotalPlaytimeForGame(packageName: String): Long {
@@ -209,7 +261,7 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         return weekData
     }
 
-    // --- NEW BADGE QUERIES ---
+    // --- BADGE QUERIES ---
     fun getDistinctDaysCount(): Int {
         val cursor = readableDatabase.rawQuery("SELECT COUNT(DISTINCT strftime('%Y-%m-%d', startTime / 1000, 'unixepoch', 'localtime')) FROM sessions", null)
         var c = 0; if (cursor.moveToFirst()) c = cursor.getInt(0); cursor.close(); return c
@@ -233,66 +285,5 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
     fun getEarliestSessionTime(): Long {
         val cursor = readableDatabase.rawQuery("SELECT MIN(startTime) FROM sessions", null)
         var t = 0L; if (cursor.moveToFirst()) t = cursor.getLong(0); cursor.close(); return t
-    }
-}
-
-// --- SYNC MANAGER ---
-class UsageSyncManager(private val context: Context, private val db: PlayPulseDatabase) {
-    fun hasUsagePermission(): Boolean {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        return mode == AppOpsManager.MODE_ALLOWED
-    }
-
-    fun syncData() {
-        if (!hasUsagePermission()) return
-        val prefs = context.getSharedPreferences("PlayPulsePrefs", Context.MODE_PRIVATE)
-        val lastSyncTime = prefs.getLong("last_sync_timestamp", System.currentTimeMillis() - 86400000L)
-        val currentTime = System.currentTimeMillis()
-        val usageStatsManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val events = usageStatsManager.queryEvents(lastSyncTime, currentTime)
-        val activeSessions = mutableMapOf<String, Long>()
-        val event = UsageEvents.Event()
-        var lastEventTime = lastSyncTime
-
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            val pkg = event.packageName
-            val time = event.timeStamp
-            when (event.eventType) {
-                UsageEvents.Event.MOVE_TO_FOREGROUND -> {
-                    activeSessions.forEach { (activePkg, startTime) -> processAndSaveSession(activePkg, startTime, time) }
-                    activeSessions.clear()
-                    if (isGame(context, pkg)) activeSessions[pkg] = time
-                }
-                UsageEvents.Event.MOVE_TO_BACKGROUND -> {
-                    val startTime = activeSessions.remove(pkg)
-                    if (startTime != null) processAndSaveSession(pkg, startTime, time)
-                }
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
-                    activeSessions.forEach { (activePkg, startTime) -> processAndSaveSession(activePkg, startTime, time) }
-                    activeSessions.clear()
-                }
-            }
-            lastEventTime = time
-        }
-        activeSessions.forEach { (pkg, startTime) -> processAndSaveSession(pkg, startTime, currentTime) }
-        prefs.edit().putLong("last_sync_timestamp", currentTime).apply()
-    }
-
-    private fun processAndSaveSession(packageName: String, startTime: Long, endTime: Long) {
-        val duration = endTime - startTime
-        if (duration < 60000 || duration > 4 * 60 * 60 * 1000) return // 1 min to 4 hours
-        val startCal = Calendar.getInstance().apply { timeInMillis = startTime }
-        val endCal = Calendar.getInstance().apply { timeInMillis = endTime }
-        if (startCal.get(Calendar.DAY_OF_YEAR) == endCal.get(Calendar.DAY_OF_YEAR)) {
-            db.insertSession(packageName, startTime, endTime, duration)
-        } else {
-            val midnightCal = startCal.clone() as Calendar
-            midnightCal.set(Calendar.HOUR_OF_DAY, 23); midnightCal.set(Calendar.MINUTE, 59); midnightCal.set(Calendar.SECOND, 59)
-            val midnight = midnightCal.timeInMillis
-            if ((midnight - startTime) >= 60000) db.insertSession(packageName, startTime, midnight, midnight - startTime)
-            if ((endTime - (midnight + 1)) >= 60000) db.insertSession(packageName, midnight + 1, endTime, endTime - (midnight + 1))
-        }
     }
 }
