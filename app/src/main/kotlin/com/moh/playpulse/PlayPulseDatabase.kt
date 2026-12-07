@@ -156,8 +156,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         return streak
     }
 
-    // --- NEW SETTINGS QUERIES ---
-
     fun getLastPlayedTimes(): Map<String, Long> {
         val db = this.readableDatabase
         val map = mutableMapOf<String, Long>()
@@ -186,5 +184,33 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         }
         cursor.close()
         return sb.toString()
+    }
+
+    // --- BADGE QUERIES ---
+    fun getUniqueGameCount(): Int {
+        val db = this.readableDatabase
+        val cursor = db.rawQuery("SELECT COUNT(DISTINCT packageName) FROM sessions", null)
+        var count = 0
+        if (cursor.moveToFirst()) { count = cursor.getInt(0) }
+        cursor.close()
+        return count
+    }
+
+    fun hasEarlyBirdSession(): Boolean {
+        val db = this.readableDatabase
+        val cursor = db.rawQuery("SELECT COUNT(*) FROM sessions WHERE CAST(strftime('%H', startTime / 1000, 'unixepoch', 'localtime') AS INTEGER) < 8", null)
+        var count = 0
+        if (cursor.moveToFirst()) { count = cursor.getInt(0) }
+        cursor.close()
+        return count > 0
+    }
+
+    fun hasNightOwlSession(): Boolean {
+        val db = this.readableDatabase
+        val cursor = db.rawQuery("SELECT COUNT(*) FROM sessions WHERE CAST(strftime('%H', startTime / 1000, 'unixepoch', 'localtime') AS INTEGER) >= 22", null)
+        var count = 0
+        if (cursor.moveToFirst()) { count = cursor.getInt(0) }
+        cursor.close()
+        return count > 0
     }
 }

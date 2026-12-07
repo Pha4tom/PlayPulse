@@ -8,10 +8,12 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -25,10 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,7 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +52,215 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+
+// --- NEW COLOR PALETTE ---
+val BgDark = Color(0xFF0F0F13)
+val SurfaceDark = Color(0xFF1C1B22)
+val SurfaceBorder = Color(0xFF333138)
+val AccentPurple = Color(0xFF8A64D6)
+val GoldAccent = Color(0xFFFFD700)
+
+// --- CUSTOM VECTOR ICONS ---
+val GamepadIcon: ImageVector
+    get() = ImageVector.Builder(
+        name = "Gamepad",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(15f, 2f)
+            lineTo(9f, 2f)
+            curveTo(7.9f, 2f, 7f, 2.9f, 7f, 4f)
+            lineTo(7f, 10f)
+            curveTo(7f, 11.1f, 7.9f, 12f, 9f, 12f)
+            lineTo(15f, 12f)
+            curveTo(16.1f, 12f, 17f, 11.1f, 17f, 10f)
+            lineTo(17f, 4f)
+            curveTo(17f, 2.9f, 16.1f, 2f, 15f, 2f)
+            close()
+            moveTo(15f, 10f)
+            lineTo(9f, 10f)
+            lineTo(9f, 4f)
+            lineTo(15f, 4f)
+            lineTo(15f, 10f)
+            close()
+            moveTo(12f, 22f)
+            curveTo(14.76f, 22f, 17f, 19.76f, 17f, 17f)
+            lineTo(7f, 17f)
+            curveTo(7f, 19.76f, 9.24f, 22f, 12f, 22f)
+            close()
+        }
+    }.build()
+
+val AnalyticsIcon: ImageVector
+    get() = ImageVector.Builder(
+        name = "Analytics",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(19f, 3f)
+            lineTo(5f, 3f)
+            curveTo(3.9f, 3f, 3f, 3.9f, 3f, 5f)
+            lineTo(3f, 19f)
+            curveTo(3f, 20.1f, 3.9f, 21f, 5f, 21f)
+            lineTo(19f, 21f)
+            curveTo(20.1f, 21f, 21f, 20.1f, 21f, 19f)
+            lineTo(21f, 5f)
+            curveTo(21f, 3.9f, 20.1f, 3f, 19f, 3f)
+            close()
+            moveTo(19f, 19f)
+            lineTo(5f, 19f)
+            lineTo(5f, 5f)
+            lineTo(19f, 5f)
+            lineTo(19f, 19f)
+            close()
+            moveTo(9f, 17f)
+            lineTo(7f, 17f)
+            lineTo(7f, 11f)
+            lineTo(9f, 11f)
+            lineTo(9f, 17f)
+            close()
+            moveTo(13f, 17f)
+            lineTo(11f, 17f)
+            lineTo(11f, 7f)
+            lineTo(13f, 7f)
+            lineTo(13f, 17f)
+            close()
+            moveTo(17f, 17f)
+            lineTo(15f, 17f)
+            lineTo(15f, 9f)
+            lineTo(17f, 9f)
+            lineTo(17f, 17f)
+            close()
+        }
+    }.build()
+
+val SettingsIcon: ImageVector
+    get() = ImageVector.Builder(
+        name = "Settings",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(19.14f, 12.94f)
+            curveTo(19.18f, 12.64f, 19.2f, 12.33f, 19.2f, 12f)
+            curveTo(19.2f, 11.67f, 19.18f, 11.36f, 19.13f, 11.06f)
+            lineTo(21.1f, 9.52f)
+            curveTo(21.28f, 9.38f, 21.33f, 9.12f, 21.21f, 8.91f)
+            lineTo(19.34f, 5.67f)
+            curveTo(19.22f, 5.46f, 18.97f, 5.38f, 18.75f, 5.46f)
+            lineTo(16.42f, 6.4f)
+            curveTo(15.91f, 6.01f, 15.35f, 5.69f, 14.75f, 5.44f)
+            lineTo(14.4f, 2.97f)
+            curveTo(14.36f, 2.73f, 14.16f, 2.55f, 13.92f, 2.55f)
+            lineTo(10.08f, 2.55f)
+            curveTo(9.84f, 2.55f, 9.65f, 2.73f, 9.61f, 2.97f)
+            lineTo(9.26f, 5.44f)
+            curveTo(8.66f, 5.69f, 8.1f, 6.01f, 7.59f, 6.4f)
+            lineTo(5.26f, 5.46f)
+            curveTo(5.04f, 5.38f, 4.79f, 5.46f, 4.67f, 5.67f)
+            lineTo(2.8f, 8.91f)
+            curveTo(2.67f, 9.12f, 2.73f, 9.38f, 2.91f, 9.52f)
+            lineTo(4.88f, 11.06f)
+            curveTo(4.83f, 11.36f, 4.8f, 11.67f, 4.8f, 12f)
+            curveTo(4.8f, 12.33f, 4.82f, 12.64f, 4.87f, 12.94f)
+            lineTo(2.9f, 14.48f)
+            curveTo(2.72f, 14.62f, 2.67f, 14.88f, 2.79f, 15.09f)
+            lineTo(4.66f, 18.33f)
+            curveTo(4.78f, 18.54f, 5.03f, 18.62f, 5.25f, 18.54f)
+            lineTo(7.58f, 17.6f)
+            curveTo(8.09f, 17.99f, 8.65f, 18.31f, 9.25f, 18.56f)
+            lineTo(9.6f, 21.03f)
+            curveTo(9.64f, 21.27f, 9.84f, 21.45f, 10.08f, 21.45f)
+            lineTo(13.92f, 21.45f)
+            curveTo(14.16f, 21.45f, 14.35f, 21.27f, 14.39f, 21.03f)
+            lineTo(14.74f, 18.56f)
+            curveTo(15.34f, 18.31f, 15.9f, 17.99f, 16.41f, 17.6f)
+            lineTo(18.74f, 18.54f)
+            curveTo(18.96f, 18.62f, 19.21f, 18.54f, 19.33f, 18.33f)
+            lineTo(21.2f, 15.09f)
+            curveTo(21.33f, 14.88f, 21.28f, 14.62f, 21.1f, 14.48f)
+            lineTo(19.14f, 12.94f)
+            close()
+            moveTo(12f, 15.6f)
+            curveTo(10.02f, 15.6f, 8.4f, 13.98f, 8.4f, 12f)
+            curveTo(8.4f, 10.02f, 10.02f, 8.4f, 12f, 8.4f)
+            curveTo(13.98f, 8.4f, 15.6f, 10.02f, 15.6f, 12f)
+            curveTo(15.6f, 13.98f, 13.98f, 15.6f, 12f, 15.6f)
+            close()
+        }
+    }.build()
+
+val ShareIcon: ImageVector
+    get() = ImageVector.Builder(
+        name = "Share",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(18f, 16.08f)
+            curveTo(17.24f, 16.08f, 16.56f, 16.38f, 16.04f, 16.85f)
+            lineTo(8.91f, 12.7f)
+            curveTo(8.96f, 12.47f, 9f, 12.24f, 9f, 12f)
+            curveTo(9f, 11.76f, 8.96f, 11.53f, 8.91f, 11.3f)
+            lineTo(15.96f, 7.19f)
+            curveTo(16.5f, 7.69f, 17.21f, 8f, 18f, 8f)
+            curveTo(19.66f, 8f, 21f, 6.66f, 21f, 5f)
+            curveTo(21f, 3.34f, 19.66f, 2f, 18f, 2f)
+            curveTo(16.34f, 2f, 15f, 3.34f, 15f, 5f)
+            curveTo(15f, 5.24f, 15.04f, 5.47f, 15.09f, 5.7f)
+            lineTo(8.04f, 9.81f)
+            curveTo(7.5f, 9.31f, 6.79f, 9f, 6f, 9f)
+            curveTo(4.34f, 9f, 3f, 10.34f, 3f, 12f)
+            curveTo(3f, 13.66f, 4.34f, 15f, 6f, 15f)
+            curveTo(6.79f, 15f, 7.5f, 14.69f, 8.04f, 14.19f)
+            lineTo(15.09f, 18.3f)
+            curveTo(15.04f, 18.53f, 15f, 18.76f, 15f, 19f)
+            curveTo(15f, 20.66f, 16.34f, 22f, 18f, 22f)
+            curveTo(19.66f, 22f, 21f, 20.66f, 21f, 19f)
+            curveTo(21f, 17.34f, 19.66f, 16.08f, 18f, 16.08f)
+            close()
+        }
+    }.build()
+
+val DeleteIcon: ImageVector
+    get() = ImageVector.Builder(
+        name = "Delete",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(6f, 19f)
+            curveTo(6f, 20.1f, 6.9f, 21f, 8f, 21f)
+            lineTo(16f, 21f)
+            curveTo(17.1f, 21f, 18f, 20.1f, 18f, 19f)
+            lineTo(18f, 7f)
+            lineTo(6f, 7f)
+            lineTo(6f, 19f)
+            close()
+            moveTo(19f, 4f)
+            lineTo(15.5f, 4f)
+            lineTo(14.5f, 3f)
+            lineTo(9.5f, 3f)
+            lineTo(8.5f, 4f)
+            lineTo(5f, 4f)
+            lineTo(5f, 6f)
+            lineTo(19f, 6f)
+            lineTo(19f, 4f)
+            close()
+        }
+    }.build()
 
 data class Game(
     val name: String,
@@ -63,9 +275,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    background = Color(0xFF141218),
-                    surface = Color(0xFF1D1B20),
-                    primary = Color(0xFF6750A4)
+                    background = BgDark,
+                    surface = SurfaceDark,
+                    primary = AccentPurple,
+                    onBackground = Color.White,
+                    onSurface = Color.White
                 )
             ) {
                 PlayPulseApp()
@@ -101,7 +315,6 @@ fun PlayPulseApp() {
     val syncManager = remember { UsageSyncManager(context, db) }
     val prefs = remember { context.getSharedPreferences("PlayPulsePrefs", Context.MODE_PRIVATE) }
 
-    // Updated to sort by recently played
     fun loadGames() {
         val allApps = getAllLaunchableApps(context)
         allAvailableApps = allApps
@@ -135,12 +348,10 @@ fun PlayPulseApp() {
         hasPermission = syncManager.hasUsagePermission()
         if (hasPermission) { syncManager.syncData() }
         refreshData()
-        loadGames() // Refresh sorting when returning to app
+        loadGames()
     }
 
-    LaunchedEffect(Unit) {
-        performSyncAndRefresh()
-    }
+    LaunchedEffect(Unit) { performSyncAndRefresh() }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -152,24 +363,28 @@ fun PlayPulseApp() {
 
     Scaffold(
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF1D1B20)) {
+            NavigationBar(containerColor = SurfaceDark) {
                 NavigationBarItem(
-                    icon = { Icon(Icons.Default.Home, contentDescription = "Launcher") },
-                    label = { Text("Launcher") },
+                    icon = { Icon(GamepadIcon, contentDescription = "Launcher") },
+                    label = { Text("Launcher", fontWeight = FontWeight.Medium) },
                     selected = currentScreen == "launcher",
                     onClick = { currentScreen = "launcher" },
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color(0xFF6750A4))
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = AccentPurple, selectedTextColor = AccentPurple, indicatorColor = AccentPurple.copy(alpha = 0.15f), unselectedIconColor = Color.Gray, unselectedTextColor = Color.Gray
+                    )
                 )
                 NavigationBarItem(
-                    icon = { Icon(Icons.Default.Info, contentDescription = "Stats") },
-                    label = { Text("Play Pulse") },
+                    icon = { Icon(AnalyticsIcon, contentDescription = "Stats") },
+                    label = { Text("Play Pulse", fontWeight = FontWeight.Medium) },
                     selected = currentScreen == "stats",
                     onClick = { currentScreen = "stats" },
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color(0xFF6750A4))
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = AccentPurple, selectedTextColor = AccentPurple, indicatorColor = AccentPurple.copy(alpha = 0.15f), unselectedIconColor = Color.Gray, unselectedTextColor = Color.Gray
+                    )
                 )
             }
         },
-        containerColor = Color(0xFF141218)
+        containerColor = BgDark
     ) { paddingValues ->
         if (currentScreen == "launcher") {
             LauncherScreen(
@@ -177,10 +392,7 @@ fun PlayPulseApp() {
                 installedGames = installedGames,
                 todayPlaytime = todayPlaytime,
                 hasPermission = hasPermission,
-                onRequestPermission = {
-                    val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-                    context.startActivity(intent)
-                },
+                onRequestPermission = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
                 onGameClick = { game ->
                     val launchIntent = context.packageManager.getLaunchIntentForPackage(game.packageName)
                     if (launchIntent != null) context.startActivity(launchIntent)
@@ -249,13 +461,8 @@ fun PlayPulseApp() {
     }
 }
 
-// --- SETTINGS DIALOG ---
 @Composable
-fun SettingsDialog(
-    onDismiss: () -> Unit,
-    onClearData: () -> Unit,
-    onExportData: () -> Unit
-) {
+fun SettingsDialog(onDismiss: () -> Unit, onClearData: () -> Unit, onExportData: () -> Unit) {
     var showConfirmClear by remember { mutableStateOf(false) }
 
     if (showConfirmClear) {
@@ -263,40 +470,39 @@ fun SettingsDialog(
             onDismissRequest = { showConfirmClear = false },
             title = { Text("Are you sure?", color = Color.White) },
             text = { Text("This will permanently delete all your playtime history. This cannot be undone.", color = Color.LightGray) },
-            confirmButton = {
-                TextButton(onClick = onClearData) { Text("Delete Everything", color = Color.Red) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConfirmClear = false }) { Text("Cancel", color = Color.Gray) }
-            },
-            containerColor = Color(0xFF1D1B20)
+            confirmButton = { TextButton(onClick = onClearData) { Text("Delete Everything", color = Color.Red) } },
+            dismissButton = { TextButton(onClick = { showConfirmClear = false }) { Text("Cancel", color = Color.Gray) } },
+            containerColor = SurfaceDark
         )
     } else {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Settings", color = Color.White) },
+            title = { Text("Settings", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     Button(
                         onClick = onExportData,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6750A4))
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentPurple)
                     ) {
+                        Icon(ShareIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("Export Data to CSV")
                     }
-                    Button(
+                    OutlinedButton(
                         onClick = { showConfirmClear = true },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.Red.copy(alpha = 0.2f), contentColor = Color.Red)
+                        border = BorderStroke(1.dp, Color.Red.copy(alpha = 0.5f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Red)
                     ) {
+                        Icon(DeleteIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("Clear All Playtime Data")
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = onDismiss) { Text("Close", color = Color.Gray) }
-            },
-            containerColor = Color(0xFF1D1B20)
+            confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = Color.Gray) } },
+            containerColor = SurfaceDark
         )
     }
 }
@@ -309,13 +515,13 @@ fun LauncherScreen(
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text("PlayPulse", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.White) },
+            title = { Text("PlayPulse", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, color = Color.White) },
             actions = {
                 IconButton(onClick = onSettingsClick) {
-                    Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.Gray)
+                    Icon(SettingsIcon, contentDescription = "Settings", tint = Color.Gray)
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141218))
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = BgDark)
         )
 
         LazyVerticalGrid(
@@ -327,13 +533,26 @@ fun LauncherScreen(
         ) {
             if (!hasPermission) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF6750A4).copy(alpha = 0.2f)), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Enable Automatic Tracking", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text("Grant Usage Access permission so PlayPulse can track your playtime automatically.", color = Color.LightGray, fontSize = 12.sp)
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Button(onClick = onRequestPermission) { Text("Grant Permission") }
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = AccentPurple.copy(alpha = 0.15f)),
+                        border = BorderStroke(1.dp, AccentPurple.copy(alpha = 0.3f)),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = AccentPurple)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Enable Automatic Tracking", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("Grant Usage Access permission so PlayPulse can track your playtime automatically.", color = Color.LightGray, fontSize = 13.sp)
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(
+                                onClick = onRequestPermission,
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentPurple),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("Grant Permission") }
                         }
                     }
                 }
@@ -347,7 +566,11 @@ fun LauncherScreen(
             
             item {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().clickable { onAddClick() }) {
-                    Box(modifier = Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1D1B20)), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier.size(72.dp).clip(RoundedCornerShape(20.dp))
+                            .background(SurfaceDark).border(1.dp, SurfaceBorder, RoundedCornerShape(20.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(Icons.Default.Add, contentDescription = "Add App", tint = Color.Gray)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -362,7 +585,7 @@ fun AddGameDialog(allApps: List<Game>, currentGames: List<Game>, onDismiss: () -
     val availableApps = allApps.filter { app -> currentGames.none { it.packageName == app.packageName } }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add App to Launcher", color = Color.White) },
+        title = { Text("Add App", color = Color.White, fontWeight = FontWeight.Bold) },
         text = {
             if (availableApps.isEmpty()) {
                 Text("All installed apps are already in your launcher.", color = Color.Gray)
@@ -373,7 +596,7 @@ fun AddGameDialog(allApps: List<Game>, currentGames: List<Game>, onDismiss: () -
                             modifier = Modifier.fillMaxWidth().clickable { onAppSelected(app) }.padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Image(bitmap = app.icon, contentDescription = app.name, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))
+                            Image(bitmap = app.icon, contentDescription = app.name, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
                             Spacer(modifier = Modifier.width(16.dp))
                             Text(app.name, color = Color.White, fontSize = 16.sp)
                         }
@@ -381,10 +604,8 @@ fun AddGameDialog(allApps: List<Game>, currentGames: List<Game>, onDismiss: () -
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = Color(0xFF6750A4)) }
-        },
-        containerColor = Color(0xFF1D1B20)
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Color.Gray) } },
+        containerColor = SurfaceDark
     )
 }
 
@@ -396,14 +617,13 @@ fun StatsScreen(
 ) {
     Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopAppBar(
-            title = { Text("Play Pulse", fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.White) },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141218))
+            title = { Text("Play Pulse", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, color = Color.White) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = BgDark)
         )
         Column(modifier = Modifier.padding(16.dp)) {
             
-            Text("LEADERBOARD OF YOU", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("Your podium", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(12.dp))
+            SectionHeader("LEADERBOARD OF YOU", "Your podium")
+            Spacer(modifier = Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
                 if (playtimePerGame.size >= 2) {
                     val pkg = playtimePerGame.keys.elementAt(1)
@@ -419,58 +639,70 @@ fun StatsScreen(
                 } else { Spacer(Modifier.weight(1f)) }
             }
             
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(40.dp))
 
-            Text("PLAYED THIS WEEK", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("Weekly overview", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(12.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B20)), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) { WeeklyBarChart(weeklyPlaytime) }
+            SectionHeader("PLAYED THIS WEEK", "Weekly overview")
+            Spacer(modifier = Modifier.height(16.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                border = BorderStroke(1.dp, SurfaceBorder),
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) { WeeklyBarChart(weeklyPlaytime) }
             }
             
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(40.dp))
 
-            Text("SESSION STATS", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("Session stats", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(12.dp))
+            SectionHeader("SESSION STATS", "Session stats")
+            Spacer(modifier = Modifier.height(16.dp))
             
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("Sessions", "$totalSessions", "Total played", Modifier.weight(1f))
                 StatCard("Average session", formatDuration(avgSession), "Quick rounds", Modifier.weight(1f))
             }
             Spacer(modifier = Modifier.height(12.dp))
-            
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("Longest session", formatDuration(longestSession), "Single sitting", Modifier.weight(1f))
                 StatCard("Play streak", "$playStreak days", "Keep it going! 🔥", Modifier.weight(1f))
             }
             
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(40.dp))
 
-            Text("WHEN YOU PLAY", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("Play clock", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(12.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B20)), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            SectionHeader("WHEN YOU PLAY", "Play clock")
+            Spacer(modifier = Modifier.height(16.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                border = BorderStroke(1.dp, SurfaceBorder),
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (peakHour != -1) {
                         PlayClockCanvas(peakHour)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Peak Hour: ${String.format("%02d:00", peakHour)}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(24.dp))
+                        Text("Peak Hour", color = Color.Gray, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("${String.format("%02d:00", peakHour)}", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                     } else { Text("Not enough data yet.", color = Color.Gray) }
                 }
             }
             
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(40.dp))
 
-            Text("THIS WEEK'S BADGES", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("Weekly badges", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(12.dp))
-            
+            SectionHeader("THIS WEEK'S BADGES", "Weekly badges")
+            Spacer(modifier = Modifier.height(16.dp))
             BadgesGrid(longestSession = longestSession, playStreak = playStreak, totalSessions = totalSessions)
             
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(40.dp))
         }
     }
+}
+
+@Composable
+fun SectionHeader(subtitle: String, title: String) {
+    Text(subtitle, color = AccentPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
 }
 
 @Composable
@@ -487,17 +719,18 @@ fun BadgesGrid(longestSession: Long, playStreak: Int, totalSessions: Int) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxWidth().height(220.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(badges) { badge ->
             Card(
-                colors = CardDefaults.cardColors(containerColor = if (badge.isUnlocked) Color(0xFF6750A4).copy(alpha = 0.3f) else Color(0xFF1D1B20)),
-                shape = RoundedCornerShape(12.dp)
+                colors = CardDefaults.cardColors(containerColor = if (badge.isUnlocked) AccentPurple.copy(alpha = 0.15f) else SurfaceDark),
+                border = BorderStroke(1.dp, if (badge.isUnlocked) AccentPurple.copy(alpha = 0.5f) else SurfaceBorder),
+                shape = RoundedCornerShape(16.dp)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxSize().padding(8.dp)) {
-                    Text(badge.emoji, fontSize = 24.sp, color = if (badge.isUnlocked) Color.White else Color.DarkGray)
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(badge.emoji, fontSize = 28.sp, color = if (badge.isUnlocked) Color.White else Color.DarkGray)
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(badge.name, color = if (badge.isUnlocked) Color.White else Color.Gray, fontSize = 11.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
                 }
             }
@@ -512,20 +745,23 @@ fun WeeklyBarChart(weeklyPlaytime: List<Long>) {
     val days = listOf("M", "T", "W", "T", "F", "S", "S")
     val maxPlaytime = weeklyPlaytime.maxOrNull()?.coerceAtLeast(1L) ?: 1L
     Column {
-        Row(modifier = Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+        Row(modifier = Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
             weeklyPlaytime.forEachIndexed { index, playtime ->
                 val heightFraction = playtime.toFloat() / maxPlaytime.toFloat()
-                val barHeight = (150.dp * heightFraction).coerceAtLeast(4.dp) 
+                val barHeight = (150.dp * heightFraction).coerceAtLeast(6.dp) 
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                    if (playtime > 0) { Text(formatDuration(playtime), color = Color.Gray, fontSize = 10.sp, modifier = Modifier.padding(bottom = 4.dp)) }
-                    Box(modifier = Modifier.fillMaxWidth().height(barHeight).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (index == 6) Color(0xFFFFD700) else Color(0xFF6750A4)))
+                    if (playtime > 0) { Text(formatDuration(playtime), color = Color.Gray, fontSize = 10.sp, modifier = Modifier.padding(bottom = 8.dp)) }
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(barHeight).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                        .background(if (index == 6) GoldAccent else AccentPurple)
+                    )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             days.forEachIndexed { index, day ->
-                Text(day, color = if (index == 6) Color(0xFFFFD700) else Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                Text(day, color = if (index == 6) GoldAccent else Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -533,12 +769,12 @@ fun WeeklyBarChart(weeklyPlaytime: List<Long>) {
 
 @Composable
 fun PlayClockCanvas(peakHour: Int) {
-    Canvas(modifier = Modifier.size(120.dp)) {
-        val strokeWidth = 12.dp.toPx()
+    Canvas(modifier = Modifier.size(140.dp)) {
+        val strokeWidth = 16.dp.toPx()
         val radius = (size.minDimension - strokeWidth) / 2
-        drawCircle(color = Color.DarkGray, radius = radius, style = Stroke(width = strokeWidth))
+        drawCircle(color = SurfaceBorder, radius = radius, style = Stroke(width = strokeWidth))
         val startAngle = (peakHour * 15f) - 90f
-        drawArc(color = Color(0xFF6750A4), startAngle = startAngle, sweepAngle = 15f, useCenter = false, style = Stroke(width = strokeWidth))
+        drawArc(color = AccentPurple, startAngle = startAngle, sweepAngle = 15f, useCenter = false, style = Stroke(width = strokeWidth))
     }
 }
 
@@ -547,25 +783,35 @@ fun PodiumCard(modifier: Modifier = Modifier, games: List<Game>, packageName: St
     val game = games.find { it.packageName == packageName }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.fillMaxWidth()) {
         if (game != null) {
-            Image(bitmap = game.icon, contentDescription = null, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
+            Image(bitmap = game.icon, contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
             Spacer(modifier = Modifier.height(8.dp))
-            Text(game.name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(formatDuration(duration), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(game.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formatDuration(duration), color = AccentPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Box(modifier = Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(if (rank == "1ST") Color(0xFF6750A4).copy(alpha = 0.5f) else Color(0xFF1D1B20)), contentAlignment = Alignment.TopCenter) {
-            Text(rank, color = if (rank == "1ST") Color(0xFFFFD700) else Color.Gray, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+        Box(
+            modifier = Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .background(if (rank == "1ST") AccentPurple.copy(alpha = 0.3f) else SurfaceDark)
+            .border(1.dp, if (rank == "1ST") AccentPurple.copy(alpha = 0.5f) else SurfaceBorder, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Text(rank, color = if (rank == "1ST") GoldAccent else Color.Gray, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 12.dp))
         }
     }
 }
 
 @Composable
 fun StatCard(title: String, value: String, subtitle: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B20)), shape = RoundedCornerShape(16.dp)) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+        border = BorderStroke(1.dp, SurfaceBorder),
+        shape = RoundedCornerShape(20.dp)
+    ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, color = Color.Gray, fontSize = 12.sp)
+            Text(title, color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(value, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(value, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(modifier = Modifier.height(4.dp))
             Text(subtitle, color = Color.DarkGray, fontSize = 11.sp)
         }
@@ -574,11 +820,16 @@ fun StatCard(title: String, value: String, subtitle: String, modifier: Modifier 
 
 @Composable
 fun TodayStatsCard(playtimeMs: Long) {
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B20)), shape = RoundedCornerShape(16.dp)) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+        border = BorderStroke(1.dp, SurfaceBorder),
+        shape = RoundedCornerShape(24.dp)
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
             Text("Today's Playtime", color = Color.Gray, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(formatDuration(playtimeMs), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(formatDuration(playtimeMs), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
         }
     }
 }
@@ -587,9 +838,14 @@ fun TodayStatsCard(playtimeMs: Long) {
 @Composable
 fun GameCard(game: Game, onClick: () -> Unit, onLongClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
-        Image(bitmap = game.icon, contentDescription = game.name, contentScale = ContentScale.Crop, modifier = Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)))
+        Image(
+            bitmap = game.icon,
+            contentDescription = game.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, SurfaceBorder, RoundedCornerShape(20.dp))
+        )
         Spacer(modifier = Modifier.height(8.dp))
-        Text(game.name, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(game.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
