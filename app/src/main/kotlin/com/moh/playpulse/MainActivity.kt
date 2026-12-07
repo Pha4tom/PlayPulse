@@ -8,6 +8,11 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -52,7 +57,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
-// --- NEW COLOR PALETTE ---
+// --- COLOR PALETTE ---
 val BgDark = Color(0xFF0F0F13)
 val SurfaceDark = Color(0xFF1C1B22)
 val SurfaceBorder = Color(0xFF333138)
@@ -115,7 +120,6 @@ val SettingsIcon: ImageVector by lazy {
     }.build()
 }
 
-// Simple vector icons for Badges
 val TrophyIcon: ImageVector by lazy {
     ImageVector.Builder(name = "Trophy", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
         path(fill = SolidColor(Color.White)) {
@@ -189,7 +193,6 @@ fun PlayPulseApp() {
     var peakHour by remember { mutableStateOf(-1) }
     var weeklyPlaytime by remember { mutableStateOf<List<Long>>(emptyList()) }
     
-    // New Badge stats
     var uniqueGames by remember { mutableStateOf(0) }
     var hasEarlyBird by remember { mutableStateOf(false) }
     var hasNightOwl by remember { mutableStateOf(false) }
@@ -439,6 +442,12 @@ fun StatsScreen(
         BadgeInfoDialog(badge = selectedBadge!!, onDismiss = { selectedBadge = null })
     }
 
+    // Animated values for stats
+    val animatedTotalSessions by animateIntAsState(targetValue = totalSessions, animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "sessions")
+    val animatedAvgSession by animateFloatAsState(targetValue = avgSession.toFloat(), animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "avg")
+    val animatedLongest by animateFloatAsState(targetValue = longestSession.toFloat(), animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "longest")
+    val animatedStreak by animateIntAsState(targetValue = playStreak, animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "streak")
+
     Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopAppBar(title = { Text("Play Pulse", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, color = Color.White) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = BgDark))
         Column(modifier = Modifier.padding(16.dp)) {
@@ -471,13 +480,13 @@ fun StatsScreen(
             SectionHeader("SESSION STATS", "Session stats")
             Spacer(modifier = Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Sessions", "$totalSessions", "Total played", Modifier.weight(1f))
-                StatCard("Average session", formatDuration(avgSession), "Quick rounds", Modifier.weight(1f))
+                StatCard("Sessions", "$animatedTotalSessions", "Total played", Modifier.weight(1f))
+                StatCard("Average session", formatDuration(animatedAvgSession.toLong()), "Quick rounds", Modifier.weight(1f))
             }
             Spacer(modifier = Modifier.height(12.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Longest session", formatDuration(longestSession), "Single sitting", Modifier.weight(1f))
-                StatCard("Play streak", "$playStreak days", "Keep it going! 🔥", Modifier.weight(1f))
+                StatCard("Longest session", formatDuration(animatedLongest.toLong()), "Single sitting", Modifier.weight(1f))
+                StatCard("Play streak", "$animatedStreak days", "Keep it going! 🔥", Modifier.weight(1f))
             }
             
             Spacer(modifier = Modifier.height(40.dp))
@@ -528,7 +537,7 @@ fun BadgesGrid(
         BadgeData(FireIcon, "On a streak", "Play games 3 days in a row.", playStreak >= 3),
         BadgeData(Icons.Default.Favorite, "Devoted", "Log 10 total gaming sessions.", totalSessions >= 10),
         BadgeData(Icons.Default.Info, "Explorer", "Play at least 5 different games.", uniqueGames >= 5),
-        BadgeData(Icons.Default.DateRange, "Weekend Warrior", "Play 2 hours on a Saturday or Sunday.", false), // Placeholder
+        BadgeData(Icons.Default.DateRange, "Weekend Warrior", "Play 2 hours on a Saturday or Sunday.", false),
         BadgeData(Icons.Default.PlayArrow, "Levelling up", "Log your first ever gaming session.", totalSessions >= 1),
         BadgeData(Icons.Default.Star, "Dedicated", "Reach a 7-day play streak.", playStreak >= 7)
     )
@@ -563,20 +572,13 @@ fun BadgesGrid(
 fun BadgeInfoDialog(badge: BadgeData, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { 
-            Icon(badge.icon, contentDescription = null, tint = if (badge.isUnlocked) AccentPurple else Color.Gray, modifier = Modifier.size(48.dp)) 
-        },
-        title = { 
-            Text(badge.name, color = Color.White, fontWeight = FontWeight.Bold) 
-        },
+        icon = { Icon(badge.icon, contentDescription = null, tint = if (badge.isUnlocked) AccentPurple else Color.Gray, modifier = Modifier.size(48.dp)) },
+        title = { Text(badge.name, color = Color.White, fontWeight = FontWeight.Bold) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(badge.description, color = Color.LightGray, textAlign = TextAlign.Center)
                 Spacer(modifier = Modifier.height(16.dp))
-                Surface(
-                    color = if (badge.isUnlocked) AccentPurple.copy(alpha = 0.2f) else SurfaceBorder,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
+                Surface(color = if (badge.isUnlocked) AccentPurple.copy(alpha = 0.2f) else SurfaceBorder, shape = RoundedCornerShape(8.dp)) {
                     Text(
                         text = if (badge.isUnlocked) "✓ Unlocked" else "🔒 Locked",
                         color = if (badge.isUnlocked) Color(0xFF4CAF50) else Color.Gray,
@@ -600,11 +602,18 @@ fun WeeklyBarChart(weeklyPlaytime: List<Long>) {
     Column {
         Row(modifier = Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
             weeklyPlaytime.forEachIndexed { index, playtime ->
-                val heightFraction = playtime.toFloat() / maxPlaytime.toFloat()
-                val barHeight = (150.dp * heightFraction).coerceAtLeast(6.dp) 
+                val targetHeight = (150.dp * (playtime.toFloat() / maxPlaytime.toFloat())).coerceAtLeast(6.dp)
+                // Animate the bar height
+                val animatedHeight by animateDpAsState(targetValue = targetHeight, animationSpec = tween(800, delayMillis = index * 50, easing = FastOutSlowInEasing), label = "barHeight")
+                
+                // Animate the playtime text
+                val animatedPlaytime by animateFloatAsState(targetValue = playtime.toFloat(), animationSpec = tween(800, delayMillis = index * 50), label = "barText")
+
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                    if (playtime > 0) { Text(formatDuration(playtime), color = Color.Gray, fontSize = 10.sp, modifier = Modifier.padding(bottom = 8.dp)) }
-                    Box(modifier = Modifier.fillMaxWidth().height(barHeight).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(if (index == 6) GoldAccent else AccentPurple))
+                    if (playtime > 0) { 
+                        Text(formatDuration(animatedPlaytime.toLong()), color = Color.Gray, fontSize = 10.sp, modifier = Modifier.padding(bottom = 8.dp)) 
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(animatedHeight).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(if (index == 6) GoldAccent else AccentPurple))
                 }
             }
         }
@@ -619,24 +628,31 @@ fun WeeklyBarChart(weeklyPlaytime: List<Long>) {
 
 @Composable
 fun PlayClockCanvas(peakHour: Int) {
+    // Animate the sweep angle of the arc
+    val animatedSweep by animateFloatAsState(targetValue = 15f, animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "sweep")
+
     Canvas(modifier = Modifier.size(140.dp)) {
         val strokeWidth = 16.dp.toPx()
         val radius = (size.minDimension - strokeWidth) / 2
         drawCircle(color = SurfaceBorder, radius = radius, style = Stroke(width = strokeWidth))
         val startAngle = (peakHour * 15f) - 90f
-        drawArc(color = AccentPurple, startAngle = startAngle, sweepAngle = 15f, useCenter = false, style = Stroke(width = strokeWidth))
+        drawArc(color = AccentPurple, startAngle = startAngle, sweepAngle = animatedSweep, useCenter = false, style = Stroke(width = strokeWidth))
     }
 }
 
 @Composable
 fun PodiumCard(modifier: Modifier = Modifier, games: List<Game>, packageName: String, duration: Long, rank: String, height: androidx.compose.ui.unit.Dp) {
     val game = games.find { it.packageName == packageName }
+    
+    // Animate the playtime duration inside the podium
+    val animatedDuration by animateFloatAsState(targetValue = duration.toFloat(), animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "podiumDuration")
+
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.fillMaxWidth()) {
         if (game != null) {
             Image(bitmap = game.icon, contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
             Spacer(modifier = Modifier.height(8.dp))
             Text(game.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(formatDuration(duration), color = AccentPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(formatDuration(animatedDuration.toLong()), color = AccentPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(modifier = Modifier.height(12.dp))
         Box(
@@ -665,11 +681,14 @@ fun StatCard(title: String, value: String, subtitle: String, modifier: Modifier 
 
 @Composable
 fun TodayStatsCard(playtimeMs: Long) {
+    // Animate the playtime for today's card
+    val animatedMs by animateFloatAsState(targetValue = playtimeMs.toFloat(), animationSpec = tween(1000, easing = FastOutSlowInEasing), label = "today")
+    
     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = SurfaceDark), border = BorderStroke(1.dp, SurfaceBorder), shape = RoundedCornerShape(24.dp)) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text("Today's Playtime", color = Color.Gray, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(formatDuration(playtimeMs), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+            Text(formatDuration(animatedMs.toLong()), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
         }
     }
 }
