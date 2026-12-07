@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.Calendar
 
-class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse.db", null, 2) {
+class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         val createTable = """
@@ -23,12 +23,11 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // If upgrading from v1, we recreate the table to get the UNIQUE constraint
+        // Wipe the old corrupted data
         db.execSQL("DROP TABLE IF EXISTS sessions")
         onCreate(db)
     }
 
-    // Uses insertWithOnConflict to deduplicate (INSERT OR IGNORE)
     fun insertSession(packageName: String, startTime: Long, endTime: Long, duration: Long) {
         val db = this.writableDatabase
         val values = ContentValues().apply {

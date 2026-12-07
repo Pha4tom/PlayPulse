@@ -9,7 +9,6 @@ import java.util.Calendar
 
 class UsageSyncManager(private val context: Context, private val db: PlayPulseDatabase) {
 
-    // Check if we have permission to read usage stats
     fun hasUsagePermission(): Boolean {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         val mode = appOps.checkOpNoThrow(
@@ -20,19 +19,16 @@ class UsageSyncManager(private val context: Context, private val db: PlayPulseDa
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    // Main function to sync data
     fun syncData() {
         if (!hasUsagePermission()) return
 
         val prefs = context.getSharedPreferences("PlayPulsePrefs", Context.MODE_PRIVATE)
-        // Default to syncing the last 24 hours if never synced before
         val lastSyncTime = prefs.getLong("last_sync_timestamp", System.currentTimeMillis() - 86400000L)
         val currentTime = System.currentTimeMillis()
 
         val usageStatsManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val events = usageStatsManager.queryEvents(lastSyncTime, currentTime)
         
-        // Map to track when a game was opened
         val activeSessions = mutableMapOf<String, Long>()
         val event = UsageEvents.Event()
         var lastEventTime = lastSyncTime
@@ -42,51 +38,61 @@ class UsageSyncManager(private val context: Context, private val db: PlayPulseDa
             val pkg = event.packageName
             val time = event.timeStamp
 
-            // Only track installed games
-            if (!isGame(context, pkg)) continue
-
             when (event.eventType) {
                 UsageEvents.Event.MOVE_TO_FOREGROUND -> {
-                    // If another game was open, close it implicitly
+                    // ANY app coming to the foreground means the previous game session must end
                     activeSessions.forEach { (activePkg, startTime) ->
                         processAndSaveSession(activePkg, startTime, time)
                     }
                     activeSessions.clear()
-                    activeSessions[pkg] = time
+                    
+                    // If the new foreground app is a game, start tracking it
+                    if (isGame(context, pkg)) {
+                        activeSessions[pkg] = time
+                    }
                 }
                 UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                    // If a game explicitly goes to background, close it
                     val startTime = activeSessions.remove(pkg)
                     if (startTime != null) {
                         processAndSaveSession(pkg, startTime, time)
                     }
                 }
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
+                    // Screen turned off, close all active games
+                    activeSessions.forEach { (activePkg, startTime) ->
+                        processAndSaveSession(activePkg, startTime, time)
+                    }
+                    activeSessions.clear()
+                }
             }
             lastEventTime = time
         }
 
-        // Close any dangling sessions with the current time (in case app was killed)
+        // Close any dangling sessions with the current time (in case app was just killed)
         activeSessions.forEach { (pkg, startTime) ->
-            processAndSaveSession(pkg, startTime, lastEventTime)
+            processAndSaveSession(pkg, startTime, currentTime)
         }
 
-        // Save the sync timestamp
         prefs.edit().putLong("last_sync_timestamp", currentTime).apply()
     }
 
     private fun processAndSaveSession(packageName: String, startTime: Long, endTime: Long) {
         val duration = endTime - startTime
-        // Minimum session length: 60 seconds (60000ms)
+        
+        // 1. Minimum session length: 60 seconds
         if (duration < 60000) return 
+        
+        // 2. Sanity Cap: Ignore any session longer than 4 hours (prevents background running bugs)
+        if (duration > 4 * 60 * 60 * 1000) return
 
-        // Check if session crosses midnight
+        // 3. Handle Midnight Splitting
         val startCal = Calendar.getInstance().apply { timeInMillis = startTime }
         val endCal = Calendar.getInstance().apply { timeInMillis = endTime }
 
         if (startCal.get(Calendar.DAY_OF_YEAR) == endCal.get(Calendar.DAY_OF_YEAR)) {
-            // Normal session
             db.insertSession(packageName, startTime, endTime, duration)
         } else {
-            // Crosses midnight: Split it
             val midnightCal = startCal.clone() as Calendar
             midnightCal.set(Calendar.HOUR_OF_DAY, 23)
             midnightCal.set(Calendar.MINUTE, 59)
@@ -94,13 +100,11 @@ class UsageSyncManager(private val context: Context, private val db: PlayPulseDa
             midnightCal.set(Calendar.MILLISECOND, 999)
             val midnight = midnightCal.timeInMillis
 
-            // Part 1: Start to Midnight
             val part1Duration = midnight - startTime
             if (part1Duration >= 60000) {
                 db.insertSession(packageName, startTime, midnight, part1Duration)
             }
 
-            // Part 2: Midnight to End
             val part2Start = midnight + 1
             val part2Duration = endTime - part2Start
             if (part2Duration >= 60000) {
