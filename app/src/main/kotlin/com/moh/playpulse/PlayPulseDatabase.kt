@@ -186,7 +186,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         return sb.toString()
     }
 
-    // --- BADGE QUERIES ---
     fun getUniqueGameCount(): Int {
         val db = this.readableDatabase
         val cursor = db.rawQuery("SELECT COUNT(DISTINCT packageName) FROM sessions", null)
@@ -212,5 +211,23 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         if (cursor.moveToFirst()) { count = cursor.getInt(0) }
         cursor.close()
         return count > 0
+    }
+
+    // NEW: Get playtime for all 24 hours (Index 0 = 12 AM, Index 23 = 11 PM)
+    fun getHourlyPlaytime(): List<Long> {
+        val db = this.readableDatabase
+        val hourlyData = MutableList(24) { 0L }
+        val cursor = db.rawQuery("SELECT CAST(strftime('%H', startTime / 1000, 'unixepoch', 'localtime') AS INTEGER) as hour, SUM(duration) FROM sessions GROUP BY hour", null)
+        if (cursor.moveToFirst()) {
+            do {
+                val hour = cursor.getInt(0)
+                val total = cursor.getLong(1)
+                if (hour in 0..23) {
+                    hourlyData[hour] = total
+                }
+            } while (cursor.moveToNext())
+        }
+        cursor.close()
+        return hourlyData
     }
 }
