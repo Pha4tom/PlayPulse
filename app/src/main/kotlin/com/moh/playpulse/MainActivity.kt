@@ -2,7 +2,6 @@ package com.moh.playpulse
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -85,13 +84,14 @@ fun PlayPulseApp() {
     var allAvailableApps by remember { mutableStateOf<List<Game>>(emptyList()) }
     var showAddDialog by remember { mutableStateOf(false) }
     
-    // Permission State
     var hasPermission by remember { mutableStateOf(false) }
     
     var todayPlaytime by remember { mutableStateOf(0L) }
     var playtimePerGame by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var totalSessions by remember { mutableStateOf(0) }
     var longestSession by remember { mutableStateOf(0L) }
+    var avgSession by remember { mutableStateOf(0L) }
+    var playStreak by remember { mutableStateOf(0) }
     var peakHour by remember { mutableStateOf(-1) }
     var weeklyPlaytime by remember { mutableStateOf<List<Long>>(emptyList()) }
     
@@ -114,16 +114,15 @@ fun PlayPulseApp() {
         playtimePerGame = db.getPlaytimePerGame()
         totalSessions = db.getTotalSessionCount()
         longestSession = db.getLongestSession()
+        avgSession = db.getAverageSession()
+        playStreak = db.getPlayStreak()
         peakHour = db.getPeakPlayHour()
         weeklyPlaytime = db.getWeeklyPlaytime()
     }
 
-    // Run sync and load data
     fun performSyncAndRefresh() {
         hasPermission = syncManager.hasUsagePermission()
-        if (hasPermission) {
-            syncManager.syncData()
-        }
+        if (hasPermission) { syncManager.syncData() }
         refreshData()
     }
 
@@ -132,12 +131,9 @@ fun PlayPulseApp() {
         performSyncAndRefresh()
     }
 
-    // Check for permission and sync when returning to app
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                performSyncAndRefresh()
-            }
+            if (event == Lifecycle.Event.ON_RESUME) { performSyncAndRefresh() }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -151,18 +147,14 @@ fun PlayPulseApp() {
                     label = { Text("Launcher") },
                     selected = currentScreen == "launcher",
                     onClick = { currentScreen = "launcher" },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color(0xFF6750A4)
-                    )
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color(0xFF6750A4))
                 )
                 NavigationBarItem(
                     icon = { Icon(Icons.Default.Info, contentDescription = "Stats") },
                     label = { Text("Play Pulse") },
                     selected = currentScreen == "stats",
                     onClick = { currentScreen = "stats" },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color(0xFF6750A4)
-                    )
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color(0xFF6750A4))
                 )
             }
         },
@@ -179,7 +171,6 @@ fun PlayPulseApp() {
                     context.startActivity(intent)
                 },
                 onGameClick = { game ->
-                    // We no longer track here, UsageStatsManager handles it!
                     val launchIntent = context.packageManager.getLaunchIntentForPackage(game.packageName)
                     if (launchIntent != null) context.startActivity(launchIntent)
                 },
@@ -199,6 +190,8 @@ fun PlayPulseApp() {
                 installedGames = installedGames,
                 totalSessions = totalSessions,
                 longestSession = longestSession,
+                avgSession = avgSession,
+                playStreak = playStreak,
                 peakHour = peakHour,
                 weeklyPlaytime = weeklyPlaytime
             )
@@ -207,9 +200,7 @@ fun PlayPulseApp() {
 
     if (showAddDialog) {
         AddGameDialog(
-            allApps = allAvailableApps,
-            currentGames = installedGames,
-            onDismiss = { showAddDialog = false },
+            allApps = allAvailableApps, currentGames = installedGames, onDismiss = { showAddDialog = false },
             onAppSelected = { app ->
                 val manual = prefs.getStringSet("manual_games", emptySet())?.toMutableSet() ?: mutableSetOf()
                 manual.add(app.packageName)
@@ -228,14 +219,8 @@ fun PlayPulseApp() {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LauncherScreen(
-    modifier: Modifier = Modifier,
-    installedGames: List<Game>,
-    todayPlaytime: Long,
-    hasPermission: Boolean,
-    onRequestPermission: () -> Unit,
-    onGameClick: (Game) -> Unit,
-    onAddClick: () -> Unit,
-    onGameLongClick: (Game) -> Unit
+    modifier: Modifier = Modifier, installedGames: List<Game>, todayPlaytime: Long, hasPermission: Boolean,
+    onRequestPermission: () -> Unit, onGameClick: (Game) -> Unit, onAddClick: () -> Unit, onGameLongClick: (Game) -> Unit
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -250,51 +235,29 @@ fun LauncherScreen(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Permission Banner
             if (!hasPermission) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF6750A4).copy(alpha = 0.2f)),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                    ) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF6750A4).copy(alpha = 0.2f)), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("Enable Automatic Tracking", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Spacer(modifier = Modifier.height(4.dp))
                             Text("Grant Usage Access permission so PlayPulse can track your playtime automatically, even if you launch games outside this app.", color = Color.LightGray, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(12.dp))
-                            Button(onClick = onRequestPermission) {
-                                Text("Grant Permission")
-                            }
+                            Button(onClick = onRequestPermission) { Text("Grant Permission") }
                         }
                     }
                 }
             }
 
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                TodayStatsCard(todayPlaytime)
-            }
+            item(span = { GridItemSpan(maxLineSpan) }) { TodayStatsCard(todayPlaytime) }
             
             items(installedGames, key = { it.packageName }) { game ->
-                GameCard(
-                    game = game, 
-                    onClick = { onGameClick(game) },
-                    onLongClick = { onGameLongClick(game) }
-                )
+                GameCard(game, onClick = { onGameClick(game) }, onLongClick = { onGameLongClick(game) })
             }
             
             item {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth().clickable { onAddClick() }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF1D1B20)),
-                        contentAlignment = Alignment.Center
-                    ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().clickable { onAddClick() }) {
+                    Box(modifier = Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1D1B20)), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Add, contentDescription = "Add App", tint = Color.Gray)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -304,7 +267,6 @@ fun LauncherScreen(
     }
 }
 
-// --- EVERYTHING ELSE IS THE SAME (AddGameDialog, StatsScreen, WeeklyBarChart, etc.) ---
 @Composable
 fun AddGameDialog(allApps: List<Game>, currentGames: List<Game>, onDismiss: () -> Unit, onAppSelected: (Game) -> Unit) {
     val availableApps = allApps.filter { app -> currentGames.none { it.packageName == app.packageName } }
@@ -340,7 +302,7 @@ fun AddGameDialog(allApps: List<Game>, currentGames: List<Game>, onDismiss: () -
 @Composable
 fun StatsScreen(
     modifier: Modifier = Modifier, playtimePerGame: Map<String, Long>, installedGames: List<Game>,
-    totalSessions: Int, longestSession: Long, peakHour: Int, weeklyPlaytime: List<Long>
+    totalSessions: Int, longestSession: Long, avgSession: Long, playStreak: Int, peakHour: Int, weeklyPlaytime: List<Long>
 ) {
     Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopAppBar(
@@ -348,6 +310,8 @@ fun StatsScreen(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141218))
         )
         Column(modifier = Modifier.padding(16.dp)) {
+            
+            // --- PODIUM SECTION ---
             Text("LEADERBOARD OF YOU", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("Your podium", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
@@ -365,14 +329,40 @@ fun StatsScreen(
                     PodiumCard(Modifier.weight(1f), installedGames, pkg, playtimePerGame[pkg] ?: 0L, "3RD", 100.dp)
                 } else { Spacer(Modifier.weight(1f)) }
             }
+            
             Spacer(modifier = Modifier.height(32.dp))
+
+            // --- WEEKLY BAR CHART ---
             Text("PLAYED THIS WEEK", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("Weekly overview", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B20)), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) { WeeklyBarChart(weeklyPlaytime) }
             }
+            
             Spacer(modifier = Modifier.height(32.dp))
+
+            // --- SESSION STATS ---
+            Text("SESSION STATS", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Session stats", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(12.dp))
+            
+            // Row 1: Sessions & Avg Session
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("Sessions", "$totalSessions", "Total played", Modifier.weight(1f))
+                StatCard("Average session", formatDuration(avgSession), "Quick rounds", Modifier.weight(1f))
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            
+            // Row 2: Longest Session & Streak
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("Longest session", formatDuration(longestSession), "Single sitting", Modifier.weight(1f))
+                StatCard("Play streak", "$playStreak days", "Keep it going! 🔥", Modifier.weight(1f))
+            }
+            
+            Spacer(modifier = Modifier.height(32.dp))
+
+            // --- PLAY CLOCK ---
             Text("WHEN YOU PLAY", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text("Play clock", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
@@ -382,22 +372,74 @@ fun StatsScreen(
                         PlayClockCanvas(peakHour)
                         Spacer(modifier = Modifier.height(16.dp))
                         Text("Peak Hour: ${String.format("%02d:00", peakHour)}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("This is when you play the most.", color = Color.Gray, fontSize = 12.sp)
-                    } else { Text("Not enough data yet to calculate your play clock.", color = Color.Gray) }
+                    } else { Text("Not enough data yet.", color = Color.Gray) }
                 }
             }
+            
             Spacer(modifier = Modifier.height(32.dp))
-            Text("SESSION STATS", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("Session stats", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+            // --- BADGES ---
+            Text("THIS WEEK'S BADGES", color = Color(0xFF6750A4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Weekly badges", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Sessions", "$totalSessions", "Total played", Modifier.weight(1f))
-                StatCard("Longest session", formatDuration(longestSession), "Single sitting", Modifier.weight(1f))
-            }
+            
+            BadgesGrid(
+                longestSession = longestSession,
+                playStreak = playStreak,
+                totalSessions = totalSessions
+            )
+            
             Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }
+
+// --- BADGES GRID ---
+@Composable
+fun BadgesGrid(longestSession: Long, playStreak: Int, totalSessions: Int) {
+    val badges = listOf(
+        BadgeData("🏃", "Marathon", longestSession >= 60 * 60 * 1000), // 1 hour
+        BadgeData("🌅", "Early Bird", false),
+        BadgeData("🦉", "Night Owl", false),
+        BadgeData("🔥", "On a streak", playStreak >= 3),
+        BadgeData("💖", "Devoted", totalSessions >= 10),
+        BadgeData("📈", "Levelling up", totalSessions >= 5)
+    )
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        modifier = Modifier.fillMaxWidth().height(220.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(badges) { badge ->
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (badge.isUnlocked) Color(0xFF6750A4).copy(alpha = 0.3f) else Color(0xFF1D1B20)
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxSize().padding(8.dp)
+                ) {
+                    Text(badge.emoji, fontSize = 24.sp, color = if (badge.isUnlocked) Color.White else Color.DarkGray)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = badge.name,
+                        color = if (badge.isUnlocked) Color.White else Color.Gray,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+data class BadgeData(val emoji: String, val name: String, val isUnlocked: Boolean)
 
 @Composable
 fun WeeklyBarChart(weeklyPlaytime: List<Long>) {
