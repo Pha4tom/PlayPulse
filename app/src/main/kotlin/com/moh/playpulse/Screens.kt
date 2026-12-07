@@ -19,7 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.* // <-- FIXED: Added wildcard for Share/Delete
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -134,10 +134,12 @@ fun StatsScreen(
     onPodiumClick: (String) -> Unit
 ) {
     var selectedBadge by remember { mutableStateOf<BadgeData?>(null) }
+    var showAllBadges by remember { mutableStateOf(false) } // <-- NEW STATE
     var isVisible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { isVisible = true }
 
     if (selectedBadge != null) { BadgeInfoDialog(badge = selectedBadge!!, onDismiss = { selectedBadge = null }) }
+    if (showAllBadges) { AllBadgesDialog(badges = BadgeEngine.getBadges(db, totalSessions, playStreak, longestSession, peakHour, distinctGames, hourlyPlaytime.sum(), hourlyPlaytime), onDismiss = { showAllBadges = false }, onBadgeClick = { selectedBadge = it }) }
 
     val totalTimeMs = hourlyPlaytime.sum()
     val allBadges = remember { BadgeEngine.getBadges(db, totalSessions, playStreak, longestSession, peakHour, distinctGames, totalTimeMs, hourlyPlaytime) }
@@ -213,13 +215,65 @@ fun StatsScreen(
             }
             
             Spacer(modifier = Modifier.height(40.dp))
-            SectionHeader("BADGES", "Achievements")
+            
+            // --- UPDATED BADGES SECTION ---
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionHeader("BADGES", "Achievements")
+                Text(
+                    text = "View All",
+                    color = AccentPurple,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { showAllBadges = true }
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
             BadgesGrid(badges = allBadges.take(9), onBadgeClick = { selectedBadge = it })
             
             Spacer(modifier = Modifier.height(40.dp))
         }
     }
+}
+
+// --- NEW: ALL BADGES DIALOG ---
+@Composable
+fun AllBadgesDialog(badges: List<BadgeData>, onDismiss: () -> Unit, onBadgeClick: (BadgeData) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("All Achievements", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 500.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(badges) { badge ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = if (badge.isUnlocked) AccentPurple.copy(alpha = 0.15f) else SurfaceDark),
+                        border = BorderStroke(1.dp, if (badge.isUnlocked) AccentPurple.copy(alpha = 0.5f) else SurfaceBorder),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.clickable { onBadgeClick(badge) }
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                            Icon(imageVector = badge.icon, contentDescription = badge.name, tint = if (badge.isUnlocked) Color.White else Color.DarkGray, modifier = Modifier.size(28.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(badge.name, color = if (badge.isUnlocked) Color.White else Color.Gray, fontSize = 10.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!badge.isUnlocked && badge.targetProgress > 1) {
+                                Text(badge.progressString, color = AccentPurple, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = Color.Gray) } },
+        containerColor = SurfaceDark
+    )
 }
 
 @Composable
