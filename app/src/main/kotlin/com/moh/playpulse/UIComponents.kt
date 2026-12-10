@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 
 val SettingsIcon: ImageVector by lazy {
     ImageVector.Builder(name = "Settings", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
@@ -183,7 +184,15 @@ fun SectionHeader(subtitle: String, title: String) {
 
 @Composable
 fun WeeklyBarChart(weeklyPlaytime: List<Long>, isVisible: Boolean) {
-    val days = listOf("M", "T", "W", "T", "F", "S", "S")
+    // Dynamically generate the day labels for the last 7 days ending today
+    val days = remember {
+        val today = LocalDate.now()
+        // We want the last 7 days, so we count backwards from 6 to 0
+        (6 downTo 0).map { i ->
+            today.minusDays(i.toLong()).dayOfWeek.name.take(1) // "MONDAY" -> "M"
+        }
+    }
+    
     val maxPlaytime = weeklyPlaytime.maxOrNull()?.coerceAtLeast(1L) ?: 1L
     Column {
         Row(modifier = Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
@@ -199,7 +208,9 @@ fun WeeklyBarChart(weeklyPlaytime: List<Long>, isVisible: Boolean) {
         }
         Spacer(modifier = Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            days.forEachIndexed { index, day -> Text(day, color = if (index == 6) GoldAccent else Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) }
+            days.forEachIndexed { index, day ->
+                Text(day, color = if (index == 6) GoldAccent else Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            }
         }
     }
 }
