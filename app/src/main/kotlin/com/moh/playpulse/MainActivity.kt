@@ -34,6 +34,7 @@ val GamepadIcon: ImageVector by lazy {
         }
     }.build()
 }
+
 val AnalyticsIcon: ImageVector by lazy {
     ImageVector.Builder(name = "Analytics", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
         path(fill = SolidColor(Color.White)) {
@@ -128,7 +129,9 @@ fun PlayPulseApp() {
     LaunchedEffect(Unit) { performSyncAndRefresh() }
 
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { performSyncAndRefresh() } }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) { performSyncAndRefresh() }
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
@@ -148,14 +151,22 @@ fun PlayPulseApp() {
                     label = { Text("Launcher", fontWeight = FontWeight.Medium) },
                     selected = currentScreen == "launcher",
                     onClick = { currentScreen = "launcher" },
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = AccentPurple, selectedTextColor = AccentPurple, indicatorColor = AccentPurple.copy(alpha = 0.15f), unselectedIconColor = Color.Gray, unselectedTextColor = Color.Gray)
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = AccentPurple, selectedTextColor = AccentPurple,
+                        indicatorColor = AccentPurple.copy(alpha = 0.15f),
+                        unselectedIconColor = Color.Gray, unselectedTextColor = Color.Gray
+                    )
                 )
                 NavigationBarItem(
                     icon = { Icon(AnalyticsIcon, contentDescription = "Stats") },
                     label = { Text("Play Pulse", fontWeight = FontWeight.Medium) },
                     selected = currentScreen == "stats",
                     onClick = { currentScreen = "stats" },
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = AccentPurple, selectedTextColor = AccentPurple, indicatorColor = AccentPurple.copy(alpha = 0.15f), unselectedIconColor = Color.Gray, unselectedTextColor = Color.Gray)
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = AccentPurple, selectedTextColor = AccentPurple,
+                        indicatorColor = AccentPurple.copy(alpha = 0.15f),
+                        unselectedIconColor = Color.Gray, unselectedTextColor = Color.Gray
+                    )
                 )
             }
         },
@@ -163,13 +174,17 @@ fun PlayPulseApp() {
     ) { paddingValues ->
         if (currentScreen == "launcher") {
             LauncherScreen(
-                modifier = Modifier.padding(paddingValues), installedGames = installedGames, todayPlaytime = todayPlaytime, hasPermission = hasPermission,
+                modifier = Modifier.padding(paddingValues),
+                installedGames = installedGames,
+                todayPlaytime = todayPlaytime,
+                hasPermission = hasPermission,
                 onRequestPermission = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
                 onGameClick = { game ->
                     val launchIntent = context.packageManager.getLaunchIntentForPackage(game.packageName)
                     if (launchIntent != null) context.startActivity(launchIntent)
                 },
-                onAddClick = { showAddDialog = true }, onSettingsClick = { showSettingsDialog = true },
+                onAddClick = { showAddDialog = true },
+                onSettingsClick = { showSettingsDialog = true },
                 onGameLongClick = { game ->
                     val hidden = prefs.getStringSet("hidden_games", emptySet())?.toMutableSet() ?: mutableSetOf()
                     hidden.add(game.packageName)
@@ -200,7 +215,9 @@ fun PlayPulseApp() {
 
     if (showAddDialog) {
         AddGameDialog(
-            allApps = allAvailableApps, currentGames = installedGames, onDismiss = { showAddDialog = false },
+            allApps = allAvailableApps,
+            currentGames = installedGames,
+            onDismiss = { showAddDialog = false },
             onAppSelected = { app ->
                 val manual = prefs.getStringSet("manual_games", emptySet())?.toMutableSet() ?: mutableSetOf()
                 manual.add(app.packageName)
@@ -208,7 +225,8 @@ fun PlayPulseApp() {
                 val hidden = prefs.getStringSet("hidden_games", emptySet())?.toMutableSet() ?: mutableSetOf()
                 hidden.remove(app.packageName)
                 prefs.edit().putStringSet("hidden_games", hidden).apply()
-                loadGames(); showAddDialog = false
+                loadGames()
+                showAddDialog = false
                 Toast.makeText(context, "${app.name} added", Toast.LENGTH_SHORT).show()
             }
         )
@@ -217,10 +235,19 @@ fun PlayPulseApp() {
     if (showSettingsDialog) {
         SettingsDialog(
             onDismiss = { showSettingsDialog = false },
-            onClearData = { db.clearAllSessions(); refreshData(); showSettingsDialog = false; Toast.makeText(context, "All data cleared", Toast.LENGTH_SHORT).show() },
+            onClearData = {
+                db.clearAllSessions()
+                refreshData()
+                showSettingsDialog = false
+                Toast.makeText(context, "All data cleared", Toast.LENGTH_SHORT).show()
+            },
             onExportData = {
                 val csvData = db.getAllSessionsForExport()
-                val sendIntent = Intent().apply { action = Intent.ACTION_SEND; putExtra(Intent.EXTRA_TEXT, csvData); type = "text/plain" }
+                val sendIntent = Intent().apply {
+                    action = Intent.ACTION_SEND
+                    putExtra(Intent.EXTRA_TEXT, csvData)
+                    type = "text/plain"
+                }
                 context.startActivity(Intent.createChooser(sendIntent, "Export Session Data"))
             }
         )
