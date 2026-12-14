@@ -19,13 +19,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,9 +44,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 val SettingsIcon: ImageVector by lazy {
@@ -74,6 +78,23 @@ val SettingsIcon: ImageVector by lazy {
             curveTo(15.6f, 13.98f, 13.98f, 15.6f, 12f, 15.6f); close()
         }
     }.build()
+}
+
+@Composable
+fun GameIconFallback(name: String, size: Dp = 56.dp, shape: RoundedCornerShape = RoundedCornerShape(16.dp)) {
+    Box(
+        modifier = Modifier.size(size).clip(shape)
+            .background(AccentPurple.copy(alpha = 0.25f))
+            .border(1.dp, AccentPurple.copy(alpha = 0.5f), shape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            name.take(1).uppercase(),
+            color = Color.White,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = (size.value * 0.4f).sp
+        )
+    }
 }
 
 @Composable
@@ -163,6 +184,34 @@ fun GameCard(game: Game, onClick: () -> Unit, onLongClick: () -> Unit) {
 }
 
 @Composable
+fun GameStatRow(game: Game?, packageName: String, totalMs: Long, sessions: Int, onClick: () -> Unit) {
+    val displayName = game?.name ?: packageName.substringAfterLast('.')
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (game != null) {
+            Image(
+                bitmap = game.icon,
+                contentDescription = displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, SurfaceBorder, RoundedCornerShape(12.dp))
+            )
+        } else {
+            GameIconFallback(name = displayName, size = 44.dp, shape = RoundedCornerShape(12.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(displayName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$sessions session${if (sessions == 1) "" else "s"}", color = Color.Gray, fontSize = 12.sp)
+        }
+        Text(formatDuration(totalMs), color = AccentPurple, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+        Spacer(Modifier.width(4.dp))
+        Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = Color.Gray)
+    }
+}
+
+@Composable
 fun StatCard(title: String, value: String, subtitle: String, modifier: Modifier = Modifier) {
     Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = SurfaceDark), border = BorderStroke(1.dp, SurfaceBorder), shape = RoundedCornerShape(20.dp)) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -184,15 +233,10 @@ fun SectionHeader(subtitle: String, title: String) {
 
 @Composable
 fun WeeklyBarChart(weeklyPlaytime: List<Long>, isVisible: Boolean) {
-    // Dynamically generate the day labels for the last 7 days ending today
     val days = remember {
         val today = LocalDate.now()
-        // We want the last 7 days, so we count backwards from 6 to 0
-        (6 downTo 0).map { i ->
-            today.minusDays(i.toLong()).dayOfWeek.name.take(1) // "MONDAY" -> "M"
-        }
+        (6 downTo 0).map { i -> today.minusDays(i.toLong()).dayOfWeek.name.take(1) }
     }
-    
     val maxPlaytime = weeklyPlaytime.maxOrNull()?.coerceAtLeast(1L) ?: 1L
     Column {
         Row(modifier = Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
@@ -239,6 +283,57 @@ fun PlayClockCanvas(hourlyPlaytime: List<Long>, peakHour: Int, isVisible: Boolea
                 drawCircle(color = SurfaceBorder, radius = 3.dp.toPx(), center = Offset(startX, startY))
             } else {
                 drawLine(color = barColor, start = Offset(startX, startY), end = Offset(endX, endY), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round)
+            }
+        }
+    }
+}
+
+@Composable
+fun YearlyHeatmap(heatmapData: Map<String, Long>) {
+    val today = LocalDate.now()
+    var startDate = today.minusYears(1)
+    while (startDate.dayOfWeek != DayOfWeek.MONDAY) startDate = startDate.minusDays(1)
+
+    val maxPlaytime = heatmapData.values.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+    val weeks = mutableListOf<List<LocalDate>>()
+    var currentDate = startDate
+    while (!currentDate.isAfter(today)) {
+        val week = mutableListOf<LocalDate>()
+        for (i in 0..6) {
+            week.add(currentDate)
+            currentDate = currentDate.plusDays(1)
+        }
+        weeks.add(week)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        weeks.forEach { week ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                week.forEach { date ->
+                    val isFuture = date.isAfter(today)
+                    val playtime = heatmapData[date.toString()] ?: 0L
+                    val color = when {
+                        isFuture -> Color.Transparent
+                        playtime == 0L -> SurfaceBorder
+                        else -> {
+                            val intensity = playtime.toFloat() / maxPlaytime.toFloat()
+                            when {
+                                intensity > 0.75f -> AccentPurple
+                                intensity > 0.4f -> AccentPurple.copy(alpha = 0.7f)
+                                intensity > 0.15f -> AccentPurple.copy(alpha = 0.4f)
+                                else -> AccentPurple.copy(alpha = 0.2f)
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier.size(14.dp).clip(RoundedCornerShape(3.dp))
+                            .background(color)
+                            .border(1.dp, BgDark, RoundedCornerShape(3.dp))
+                    )
+                }
             }
         }
     }

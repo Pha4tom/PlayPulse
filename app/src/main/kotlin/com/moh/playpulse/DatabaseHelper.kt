@@ -33,8 +33,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
     }
 
     // NOTE: no db.close() anywhere. SQLiteOpenHelper manages one shared connection.
-    // Closing it after every write can crash other threads that are mid-query.
-
     fun insertSession(packageName: String, startTime: Long, endTime: Long, duration: Long) {
         val values = ContentValues().apply {
             put("packageName", packageName)
@@ -47,11 +45,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
 
     private fun localDate(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
 
-    /**
-     * If this chunk starts within mergeGapMs of the end of the game's latest session
-     * (same local day), glue it onto that session. Otherwise create a new session,
-     * but only if it is at least minNewMs long.
-     */
     @Synchronized
     fun addOrExtendSession(packageName: String, start: Long, end: Long, mergeGapMs: Long, minNewMs: Long) {
         if (end <= start) return
@@ -123,7 +116,6 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
         return max
     }
 
-    // Time is spread across the hours it actually covered, not dumped into the start hour.
     fun getHourlyPlaytime(): List<Long> {
         val hourly = MutableList(24) { 0L }
         val zone = ZoneId.systemDefault()
@@ -285,5 +277,20 @@ class PlayPulseDatabase(context: Context) : SQLiteOpenHelper(context, "PlayPulse
     fun getEarliestSessionTime(): Long {
         val cursor = readableDatabase.rawQuery("SELECT MIN(startTime) FROM sessions", null)
         var t = 0L; if (cursor.moveToFirst()) t = cursor.getLong(0); cursor.close(); return t
+    }
+
+    // --- NEW: YEARLY HEATMAP ---
+    fun getYearlyHeatmapData(): Map<String, Long> {
+        val db = this.readableDatabase
+        val map = mutableMapOf<String, Long>()
+        val cursor = db.rawQuery(
+            "SELECT strftime('%Y-%m-%d', startTime / 1000, 'unixepoch', 'localtime') as day, SUM(duration) " +
+            "FROM sessions GROUP BY day", null
+        )
+        if (cursor.moveToFirst()) {
+            do { map[cursor.getString(0)] = cursor.getLong(1) } while (cursor.moveToNext())
+        }
+        cursor.close()
+        return map
     }
 }
