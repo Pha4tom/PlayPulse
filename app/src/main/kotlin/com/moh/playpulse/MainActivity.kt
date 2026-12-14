@@ -18,8 +18,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.font.FontWeight // <-- FIXED: Added FontWeight
-import androidx.compose.ui.unit.dp // <-- FIXED: Added dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
 fun PlayPulseApp() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    
+
     var currentScreen by remember { mutableStateOf("launcher") }
     var selectedGameDetailPkg by remember { mutableStateOf<String?>(null) }
     var installedGames by remember { mutableStateOf<List<Game>>(emptyList()) }
@@ -77,7 +77,7 @@ fun PlayPulseApp() {
     var showAddDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var hasPermission by remember { mutableStateOf(false) }
-    
+
     var todayPlaytime by remember { mutableStateOf(0L) }
     var playtimePerGame by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var totalSessions by remember { mutableStateOf(0) }
@@ -88,7 +88,7 @@ fun PlayPulseApp() {
     var weeklyPlaytime by remember { mutableStateOf<List<Long>>(emptyList()) }
     var hourlyPlaytime by remember { mutableStateOf<List<Long>>(emptyList()) }
     var distinctGames by remember { mutableStateOf(0) }
-    
+
     val db = remember { PlayPulseDatabase(context) }
     val syncManager = remember { UsageSyncManager(context, db) }
     val prefs = remember { context.getSharedPreferences("PlayPulsePrefs", Context.MODE_PRIVATE) }
@@ -101,7 +101,8 @@ fun PlayPulseApp() {
         val lastPlayedMap = db.getLastPlayedTimes()
         val autoDetected = allApps.filter { isGame(context, it.packageName) }
         val combined = (autoDetected + allApps.filter { manualGames.contains(it.packageName) }).distinctBy { it.packageName }
-        installedGames = combined.filter { !hiddenGames.contains(it.packageName) }.sortedWith(compareByDescending<Game> { lastPlayedMap[it.packageName] ?: 0L }.thenBy { it.name })
+        installedGames = combined.filter { !hiddenGames.contains(it.packageName) }
+            .sortedWith(compareByDescending<Game> { lastPlayedMap[it.packageName] ?: 0L }.thenBy { it.name })
     }
 
     fun refreshData() {
@@ -133,11 +134,10 @@ fun PlayPulseApp() {
     }
 
     if (selectedGameDetailPkg != null) {
-        val game = installedGames.find { it.packageName == selectedGameDetailPkg }
-        if (game != null) {
-            GameDetailScreen(game = game, db = db, onBack = { selectedGameDetailPkg = null })
-            return
-        } else { selectedGameDetailPkg = null }
+        val pkg = selectedGameDetailPkg!!
+        val game = installedGames.find { it.packageName == pkg } ?: allAvailableApps.find { it.packageName == pkg }
+        GameDetailScreen(game = game, packageName = pkg, db = db, onBack = { selectedGameDetailPkg = null })
+        return
     }
 
     Scaffold(
@@ -180,10 +180,20 @@ fun PlayPulseApp() {
             )
         } else {
             StatsScreen(
-                modifier = Modifier.padding(paddingValues), playtimePerGame = playtimePerGame, installedGames = installedGames,
-                totalSessions = totalSessions, longestSession = longestSession, avgSession = avgSession, playStreak = playStreak,
-                peakHour = peakHour, weeklyPlaytime = weeklyPlaytime, hourlyPlaytime = hourlyPlaytime, distinctGames = distinctGames,
-                db = db, onPodiumClick = { pkg -> selectedGameDetailPkg = pkg }
+                modifier = Modifier.padding(paddingValues),
+                playtimePerGame = playtimePerGame,
+                installedGames = installedGames,
+                allApps = allAvailableApps,
+                totalSessions = totalSessions,
+                longestSession = longestSession,
+                avgSession = avgSession,
+                playStreak = playStreak,
+                peakHour = peakHour,
+                weeklyPlaytime = weeklyPlaytime,
+                hourlyPlaytime = hourlyPlaytime,
+                distinctGames = distinctGames,
+                db = db,
+                onGameClick = { pkg -> selectedGameDetailPkg = pkg }
             )
         }
     }
